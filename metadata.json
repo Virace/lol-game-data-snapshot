@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-25T08:35:54.548961Z",
+  "generatedAt": "2026-12-01T02:05:24.035629Z",
   "region": "OC1",
   "platform": "windows",
   "configurationId": "OC1",
   "gameVersion": "16.23",
-  "lcuManifestId": "94D2C083D5806B65",
-  "lcuManifestUrl": "https://lol.secure.dyn.riotcdn.net/channels/public/releases/94D2C083D5806B65.manifest",
+  "lcuManifestId": "C6D6240C704B9A8F",
+  "lcuManifestUrl": "https://lol.secure.dyn.riotcdn.net/channels/public/releases/C6D6240C704B9A8F.manifest",
   "languages": [
     "default",
     "zh_CN"
