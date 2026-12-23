@@ -1,0 +1,122 @@
+"""以真实的安妮样本验收离线交付，渠道切换只模拟目录状态。"""
+
+from __future__ import annotations
+
+import json
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+
+from lol_game_data_snapshot.cli import main
+from lol_game_data_snapshot.library import Library, find_entry, now
+from lol_game_data_snapshot.records import export_records, read_records
+from lol_game_data_snapshot.snapshot import pack, unpack
+
+SAMPLE = Library(Path(__file__).resolve().parents[1] / "examples/annie")
+
+
+def test_compare_two_standalone_files_without_index(tmp_path, capsys):
+    paths = [SAMPLE.object_path(e) for e in SAMPLE.read()["live"]]
+    assert main(["compare", *map(str, paths), "--root", str(tmp_path), "--summary"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["left"]["game"]["id"] == "0B0F3C271A92C902"
+    assert result["right"]["lcu"]["id"] == "02E01938AE89B069"
+    originals = result["summary"]["originals"]
+    assert originals["left"] == {"records": 48, "unique": 47, "uniqueIds": 48}
+    assert originals["right"] == {"records": 48, "unique": 48, "uniqueIds": 48}
+    assert originals["shared"] == {"records": 0, "unique": 0, "uniqueIds": 0}
+
+
+def test_fixed_paths_preserve_duplicate_content_and_sorting(tmp_path):
+    snapshot = SAMPLE.load(find_entry(SAMPLE.read(), "10.11"))
+    expected = pack(snapshot)
+    snapshot["references"].reverse()
+    snapshot["archives"][0]["entries"].reverse()
+    for container in snapshot["containers"]:
+        container["media"].reverse()
+    export_records(snapshot, tmp_path)
+    media = tmp_path / "audio/zh_CN/champions/1/media.jsonl"
+    records = [json.loads(row) for row in media.read_bytes().splitlines()]
+    # 两个位置已独立对照 WPK 描述符，内容相同仍必须可分别定位。
+    shared = "db5d0fb401a803840cf72de03bec2c82087ef2411a70136823376d059ca527f8"
+    assert [r["id"] for r in records if r["sha256"] == shared] == ["240531218", "519699440"]
+    assert pack(read_records(tmp_path)) == expected
+
+
+def test_reject_damaged_bytes_and_cross_pair_descriptor():
+    older, newer = SAMPLE.read()["live"]
+    data = SAMPLE.object_path(older).read_bytes()
+    with pytest.raises(ValueError, match="descriptor"):
+        unpack(data[:-1] + bytes([data[-1] ^ 1]), older)
+    with pytest.raises(ValueError, match="index entry"):
+        unpack(data, {**older, "pair": newer["pair"]})
+
+
+def _accept(lib, index, snapshot):
+    return lib.accept(index, snapshot["pair"], snapshot["scope"], discovered_at=now(), failures=[])
+
+
+def _publish(lib, index, snapshot):
+    pending = _accept(lib, index, snapshot)
+    return lib.finish(pending, snapshot["pair"], snapshot, generator={"version": "test"})
+
+
+def test_same_patch_pbe_expires_and_cannot_be_replaced_by_a_late_job(tmp_path):
+    lib = Library(tmp_path)
+    live = SAMPLE.load(find_entry(SAMPLE.read(), "16.24"))
+    first = _publish(lib, lib.read(), live)
+    # 这里只验证同名补丁的状态机，不代表这两份真实清单在 PBE 投放过。
+    preview = deepcopy(live)
+    preview["pair"].update(region="PBE1", channel="pbe")
+    index = _publish(lib, first, preview)
+    assert len(index["live"]) == 1 and index["pbe"]["snapshot"] != first["live"][0]["snapshot"]
+    assert not (tmp_path / "history" / "PBE1").exists()
+    gap = {
+        "channel": "pbe",
+        "region": "PBE1",
+        "platform": "windows",
+        "patch": "17.1",
+        "side": "lcu",
+        "reason": "missing candidate",
+        "failures": [],
+    }
+    stale = lib.gap(index, gap)
+    assert stale["pbe"] == {**index["pbe"], "stale": True}
+    with pytest.raises(ValueError, match="index changed"):
+        _accept(lib, index, preview)
+    assert lib.read() == stale
+    recovered = lib.rollback()
+    assert recovered["pbe"] == index["pbe"]
+    assert recovered["revision"] > stale["revision"]
+    # 仅 LCU 修订换代时，新的清单对可先打开，但不能沿用旧包。
+    next_preview = deepcopy(preview)
+    next_preview["pair"]["lcu"].update(id="0" * 16, build="16.24.8485057")
+    pending = _accept(lib, recovered, next_preview)
+    assert pending["pbe"]["coverage"]["status"] == "pending"
+    assert "snapshot" not in pending["pbe"]
+    assert pending["live"] == first["live"]
+    with pytest.raises(ValueError, match="source"):
+        lib.finish(pending, next_preview["pair"], preview, generator={})
+    assert lib.read() == pending
+
+
+def test_latest_pending_does_not_fall_back_and_failed_readback_keeps_previous(
+    tmp_path, monkeypatch
+):
+    lib = Library(tmp_path)
+    old, new = [SAMPLE.load(item) for item in SAMPLE.read()["live"]]
+    first = _publish(lib, lib.read(), old)
+    pending = _accept(lib, first, new)
+    with pytest.raises(ValueError, match="pending"):
+        lib.load(find_entry(pending, "latest"))
+    with monkeypatch.context() as patch:
+
+        def fail_readback(_entry):
+            raise OSError("readback failed")
+
+        patch.setattr(lib, "load", fail_readback)
+        with pytest.raises(OSError, match="readback failed"):
+            lib.finish(pending, new["pair"], new, generator={})
+    assert lib.read() == pending
+    assert lib.rollback()["live"] == first["live"]
