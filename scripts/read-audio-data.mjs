@@ -1,0 +1,99 @@
+// 同源读取示例。浏览器可直接 import，Node 24+ 也能从命令行验证本机样本。
+const prefix = "/audio-data/v1/";
+
+function check(ok, message) {
+  if (!ok) throw new Error(message);
+}
+
+async function get(origin, path) {
+  const url = new URL(path, origin);
+  if (globalThis.location) check(url.origin === location.origin, "Cross-origin request");
+  const response = await fetch(url, { redirect: "error" });
+  check(response.ok, "HTTP " + response.status);
+  return response;
+}
+
+function checkEntry(entry, channel) {
+  const pair = entry.pair;
+  check(pair.channel === channel && pair.platform === "windows", "Wrong source");
+  check(entry.verification === "verified" && entry.verifiedAt, "Unverified pair");
+  check((channel === "pbe") === (pair.region === "PBE1"), "Wrong region");
+  check(/^\d+\.\d+$/.test(pair.patch), "Invalid patch");
+  for (const side of [pair.game, pair.lcu]) {
+    check(/^[0-9A-F]{16}$/.test(side.id) && side.sources.length, "Invalid manifest");
+    check(/^\d+\.\d+\.\d+$/.test(side.build) &&
+      side.build.slice(0, side.build.lastIndexOf(".")) === pair.patch, "Build mismatch");
+  }
+  check(pair.game.id !== pair.lcu.id, "Duplicate manifest");
+}
+
+export async function readIndex(origin = location.origin) {
+  const index = await (await get(origin, prefix + "index.json")).json();
+  check(index.schemaVersion === 1 && Array.isArray(index.live), "Unsupported index");
+  let previous;
+  for (const entry of index.live) {
+    checkEntry(entry, "live");
+    const [major, minor] = entry.pair.patch.split(".").map(Number);
+    if (previous) {
+      check(major > previous.major || (major === previous.major && minor > previous.minor),
+        "Unordered or duplicate patch");
+      check(entry.pair.region === previous.region, "Different live regions");
+    }
+    previous = {major, minor, region: entry.pair.region};
+  }
+  if (index.pbe) checkEntry(index.pbe, "pbe");
+  return index;
+}
+
+export function select(index, key) {
+  const entry = key === "pbe" ? index.pbe : key === "latest" ? index.live.at(-1)
+    : index.live.find(e => e.pair.patch === key);
+  check(entry, "Pair unavailable: " + key);
+  return entry;
+}
+
+function same(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  return Array.isArray(a) === Array.isArray(b) && Object.keys(a).length === Object.keys(b).length &&
+    Object.keys(a).every(k => Object.hasOwn(b, k) && same(a[k], b[k]));
+}
+
+export async function readSnapshot(entry, origin = location.origin) {
+  const obj = entry.snapshot;
+  check(obj && ["ready", "partial"].includes(entry.coverage.status),
+    "Analysis: " + entry.coverage.status);
+  check(obj.schemaVersion === 1 && obj.rulesRevision === 1 && entry.rulesRevision === 1,
+    "Unsupported snapshot");
+  const language = entry.scope.language;
+  check(/^[a-z]{2}_[A-Z]{2}$/.test(language) && /^[a-f0-9]{64}$/.test(obj.sha256), "Bad address");
+  check(obj.url === prefix + "snapshots/" + obj.sha256 + "/" + language + ".json.gz", "Bad path");
+  const response = await get(origin, obj.url);
+  check(response.headers.get("content-type")?.split(";")[0] === "application/gzip" &&
+    !response.headers.has("content-encoding"), "Expected raw gzip");
+  const data = await response.arrayBuffer();
+  check(data.byteLength === obj.bytes, "Length mismatch");
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+  check(Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("") === obj.sha256,
+    "Digest mismatch");
+  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const snapshot = await new Response(stream).json();
+  check(snapshot.schemaVersion === 1 && snapshot.rulesRevision === entry.rulesRevision &&
+    same(snapshot.pair, entry.pair) && same(snapshot.scope, entry.scope) &&
+    same(snapshot.coverage, entry.coverage), "Index and snapshot disagree");
+  return snapshot;
+}
+
+export async function readEndpoints(index, left = "latest", right = "pbe", origin = location.origin) {
+  const endpoints = [select(index, left), select(index, right)];
+  check(same(endpoints[0].scope, endpoints[1].scope) && same(endpoints[0].scope, index.scope),
+    "Different scopes");
+  return Promise.all(endpoints.map(e => readSnapshot(e, origin)));
+}
+
+if (import.meta.main && globalThis.process?.versions?.node) {
+  const [, , origin = "http://127.0.0.1:8765", left, right] = process.argv;
+  const index = await readIndex(origin);
+  const data = await readEndpoints(index, left, right, origin);
+  console.log(JSON.stringify(data.map(({pair, coverage}) => ({pair, coverage})), null, 2));
+}

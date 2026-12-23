@@ -1,6 +1,5 @@
-"""Generate the lol-game-data-snapshot repository contents."""
+"""核验英雄联盟清单对，按版本生成可离线比较的语音历史。"""
 
 __all__ = ["__version__"]
 
-__version__ = "0.1.0"
-
+__version__ = "0.2.0"

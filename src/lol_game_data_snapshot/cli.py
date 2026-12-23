@@ -1,116 +1,244 @@
+"""快照生成、校验和离线消费命令。标准输出为 JSON，进度写到标准错误。"""
+
 from __future__ import annotations
 
 import argparse
 import logging
 import sys
+from dataclasses import asdict
+from hashlib import sha256
 from pathlib import Path
 
-from .config import parse_languages
-from .manifest_resolver import (
-    ManifestSelection,
-    fetch_patchlines,
-    manifest_id_from_url,
-    resolve_lcu_manifest_url,
-)
-from .snapshot_builder import SnapshotBuildConfig, build_snapshot_from_manifest
+from . import __version__
+from .compare import compare_snapshots, timeline
+from .discovery import discover_archive
+from .library import Library, entries, find_entry
+from .pairs import READ_ERRORS, candidates_for_ids, select_pair
+from .records import export_records, read_records
+from .refresh import refresh
+from .server import open_server
+from .snapshot import DIGEST, descriptor, pack, scope_for, unpack
+from .sources import ManifestStore
+from .storage import encode, write_atomic, write_json
 
+ROOT = Path(".audio-history")
 LOGGER = logging.getLogger(__name__)
-
-
-class _BelowErrorFilter(logging.Filter):
-    def filter(self, record: logging.LogRecord) -> bool:
-        return record.levelno < logging.ERROR
-
-
-def configure_logging() -> None:
-    root_logger = logging.getLogger()
-    root_logger.setLevel(logging.INFO)
-    if root_logger.handlers:
-        return
-
-    formatter = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
-
-    stdout_handler = logging.StreamHandler(sys.stdout)
-    stdout_handler.setLevel(logging.INFO)
-    stdout_handler.addFilter(_BelowErrorFilter())
-    stdout_handler.setFormatter(formatter)
-
-    stderr_handler = logging.StreamHandler(sys.stderr)
-    stderr_handler.setLevel(logging.ERROR)
-    stderr_handler.setFormatter(formatter)
-
-    root_logger.addHandler(stdout_handler)
-    root_logger.addHandler(stderr_handler)
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="lol-game-data-snapshot")
-    subparsers = parser.add_subparsers(dest="command", required=True)
+    parser.add_argument("--version", action="version", version=__version__)
+    sub = parser.add_subparsers(dest="command", required=True)
 
-    update = subparsers.add_parser("update", help="Generate the current LCU JSON snapshot.")
-    update.add_argument("--region", default="OC1")
-    update.add_argument("--languages", default="default,zh_CN")
-    update.add_argument("--output", type=Path, default=Path("."))
-    update.add_argument("--manifest-cli", type=Path, required=True)
-    update.add_argument("--work-dir", type=Path, default=None)
-    update.add_argument("--lcu-manifest-url", default="")
-    update.add_argument("--lcu-manifest-id", default="")
-    update.add_argument("--game-version", default="")
-    update.add_argument("--configuration-id", default="")
+    def command(name, help_text):
+        cmd = sub.add_parser(name, help=help_text, description=help_text)
+        cmd.add_argument(
+            "--root", type=Path, default=ROOT, help="local library (default: .audio-history)"
+        )
+        return cmd
+
+    archive = command("list", "List archived candidates without downloading game manifests")
+    probe = command("probe", "Inspect two local RMAN files or IDs without adding an index entry")
+    update = command("refresh", "Verify a batch of live patches or one current release")
+    for cmd in (archive, probe, update):
+        cmd.add_argument("--region", help="Windows region (default: NA1, or PBE1 for PBE)")
+        cmd.add_argument("--cache", type=Path, help="cache directory (default: ROOT/cache)")
+        cmd.add_argument("--offline", action="store_true", help="forbid archive and CDN requests")
+    for cmd in (probe, update):
+        cmd.add_argument("--bundles", type=Path, help="local directory of ID.bundle files")
+        cmd.add_argument("--workers", type=int, default=6, help="concurrent file reads")
+    archive.add_argument("--patch", action="append", help="limit to one patch, repeatable")
+    probe.add_argument("--game", required=True)
+    probe.add_argument("--lcu", required=True)
+    probe.add_argument("--channel", choices=("live", "pbe"), default="live")
+    source = update.add_mutually_exclusive_group(required=True)
+    source.add_argument("--patch", action="append", help="archived live patch, repeatable")
+    source.add_argument("--current", choices=("live", "pbe"))
+    selection = update.add_mutually_exclusive_group()
+    selection.add_argument("--alias", action="append", help="champion alias, repeatable")
+    selection.add_argument(
+        "--all-champions", action="store_true", help="scan every champion (large download)"
+    )
+    update.add_argument("--language", default="zh_CN")
+    update.add_argument("--game-dir", type=Path, help="client root containing DATA/FINAL/Champions")
+    mode = update.add_mutually_exclusive_group()
+    mode.add_argument("--pairs-only", action="store_true", help="only verify manifests")
+    mode.add_argument(
+        "--rebuild",
+        action="store_true",
+        help="rebuild even a ready snapshot, using verified caches",
+    )
+
+    verify = command("verify", "Verify the index and its packages, or one gzip package")
+    verify.add_argument("package", type=Path, nargs="?")
+    verify.add_argument("--sha256", help="expected compressed digest for a single package")
+    compare = command("compare", "Compare two patches, latest, pbe or local .json.gz files")
+    compare.add_argument("left", nargs="?", default="latest")
+    compare.add_argument("right", nargs="?", default="pbe")
+    history = command("timeline", "Compare adjacent live snapshots and report known gaps")
+    for cmd in (compare, history):
+        cmd.add_argument("--output", type=Path, help="write the full report and print a summary")
+        cmd.add_argument("--summary", action="store_true", help="only print the summary")
+    export = command("export", "Write a live snapshot as fixed-path JSONL to an empty directory")
+    export.add_argument("patch")
+    export.add_argument("directory", type=Path)
+    rebuild = sub.add_parser("pack", help="Rebuild a package from a JSONL export")
+    rebuild.add_argument("directory", type=Path)
+    rebuild.add_argument("output", type=Path)
+    command("rollback", "Restore the previous local index after verification")
+    server = command("serve", "Serve verified files on localhost for integration checks")
+    server.add_argument("--port", type=int, default=8765)
     return parser
 
 
-def resolve_selection_for_update(args: argparse.Namespace) -> ManifestSelection:
-    if args.lcu_manifest_url:
-        region = args.region.upper()
-        return ManifestSelection(
-            region=region,
-            platform="windows",
-            url=args.lcu_manifest_url,
-            configuration_id=args.configuration_id or region,
-            game_version=args.game_version,
-            manifest_id=args.lcu_manifest_id or manifest_id_from_url(args.lcu_manifest_url),
-        )
+def _emit(value: object) -> None:
+    sys.stdout.buffer.write(encode(value) + b"\n")
 
-    LOGGER.info("Fetching Riot patchlines config")
-    return resolve_lcu_manifest_url(fetch_patchlines(), region=args.region)
+
+def _collect(args: argparse.Namespace, lib: Library) -> int:
+    cache = args.cache or args.root / "cache"
+    if args.command == "list":
+        rows = discover_archive(
+            region=args.region or "NA1", patches=args.patch, cache=cache, offline=args.offline
+        )
+        _emit(
+            [
+                {"patch": key, "candidates": [asdict(c) for c in candidates]}
+                for key, candidates in rows.items()
+            ]
+        )
+        return 0
+    if args.workers <= 0:
+        raise ValueError("workers must be positive")
+    if args.bundles and not args.bundles.is_dir():
+        raise ValueError("bundle directory not found")
+    if args.offline and not args.bundles:
+        raise ValueError("offline manifest checks require --bundles")
+    store = ManifestStore(cache, bundles=args.bundles, offline=args.offline, workers=args.workers)
+    if args.command == "probe":
+        candidates = candidates_for_ids(
+            store.register(args.game),
+            store.register(args.lcu),
+            channel=args.channel,
+            region=args.region,
+        )
+        result = select_pair(candidates, store.open, region=args.region, channel=args.channel)
+        _emit({**asdict(result), "regionEvidence": "caller", "stats": store.stats})
+        return 0 if result.pair else 1
+    if not (args.alias or args.all_champions or args.pairs_only):
+        raise ValueError("choose --alias NAME, --all-champions or --pairs-only")
+    if args.game_dir and not args.game_dir.is_dir():
+        raise ValueError("game directory not found")
+    results = refresh(
+        lib,
+        store,
+        scope_for(args.language, args.alias or ()),
+        patches=args.patch,
+        current=args.current,
+        region=args.region,
+        pairs_only=args.pairs_only,
+        rebuild=args.rebuild,
+        game_dir=args.game_dir,
+    )
+    _emit({"results": results, "stats": store.stats})
+    return int(
+        any(
+            "gap" in r or (not args.pairs_only and r["entry"]["coverage"]["status"] != "ready")
+            for r in results
+        )
+    )
+
+
+def _package(path: Path, expected: str | None = None) -> dict:
+    data = path.read_bytes()
+    if expected is None and DIGEST.fullmatch(path.parent.name):
+        expected = path.parent.name
+    if expected is not None and sha256(data).hexdigest() != expected:
+        raise ValueError("compressed snapshot digest mismatch")
+    return unpack(data)
+
+
+def _summary(report: dict) -> dict:
+    result = {key: report[key] for key in ("left", "right", "status", "summary")}
+    if "gaps" in report:
+        result["gaps"] = report["gaps"]
+    return result
+
+
+def _compare(args: argparse.Namespace, lib: Library) -> None:
+    if args.command == "compare":
+        selectors = (args.left, args.right)
+        index = lib.read() if any(not key.endswith(".gz") for key in selectors) else None
+        left, right = [
+            _package(Path(s)) if s.endswith(".gz") else lib.load(find_entry(index, s))
+            for s in selectors
+        ]
+        report = compare_snapshots(left, right)
+        summary = _summary(report)
+    else:
+        index = lib.read()
+        gaps = [g["patch"] for g in index["gaps"] if g["channel"] == "live" and g["patch"]]
+        gaps.extend(e["pair"]["patch"] for e in index["live"] if "snapshot" not in e)
+        report = timeline((lib.load(e) for e in index["live"] if "snapshot" in e), gaps=gaps)
+        summary = [_summary(row) for row in report]
+    if args.output:
+        write_json(args.output, report)
+    _emit(summary if args.output or args.summary else report)
+
+
+def _run(args: argparse.Namespace) -> int:
+    if args.command == "pack":
+        snapshot = read_records(args.directory)
+        data = pack(snapshot)
+        write_atomic(args.output, data)
+        _emit(descriptor(data, snapshot["scope"]["language"]))
+        return 0
+
+    lib = Library(args.root)
+    if args.command in ("list", "probe", "refresh"):
+        return _collect(args, lib)
+    if args.command in ("compare", "timeline"):
+        _compare(args, lib)
+    elif args.command == "verify" and args.package:
+        snapshot = _package(args.package, args.sha256)
+        _emit({key: snapshot[key] for key in ("pair", "scope", "coverage")})
+    elif args.command == "verify":
+        if args.sha256 or not lib.path.is_file():
+            raise ValueError("provide an existing library or a package path")
+        index = lib.read()
+        lib.verify(index)
+        _emit(
+            {
+                "revision": index["revision"],
+                "live": len(index["live"]),
+                "pbe": bool(index["pbe"]),
+                "packages": sum("snapshot" in entry for entry in entries(index)),
+                "gaps": len(index["gaps"]),
+            }
+        )
+    elif args.command == "export":
+        snapshot = lib.load(find_entry(lib.read(), args.patch))
+        export_records(snapshot, args.directory)
+        _emit({"directory": str(args.directory), "pair": snapshot["pair"]})
+    elif args.command == "rollback":
+        _emit({"revision": lib.rollback()["revision"]})
+    elif args.command == "serve":
+        if not lib.path.is_file():
+            raise ValueError("no index to serve")
+        with open_server(lib, args.port) as server:
+            LOGGER.info("http://127.0.0.1:%d/audio-data/v1/index.json", server.server_port)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    configure_logging()
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    if args.command == "update":
-        try:
-            languages = parse_languages(args.languages)
-            LOGGER.info(
-                "Starting snapshot update: region=%s languages=%s output=%s manifest_cli=%s",
-                args.region,
-                ",".join(languages),
-                args.output,
-                args.manifest_cli,
-            )
-            selection = resolve_selection_for_update(args)
-            LOGGER.info(
-                "Resolved LCU manifest: region=%s platform=%s configuration=%s version=%s id=%s url=%s",
-                selection.region,
-                selection.platform,
-                selection.configuration_id,
-                selection.game_version or "(unknown)",
-                selection.manifest_id,
-                selection.url,
-            )
-            config = SnapshotBuildConfig(
-                region=selection.region,
-                languages=languages,
-                output_root=args.output,
-                manifest_cli=args.manifest_cli,
-                work_root=args.work_dir,
-            )
-            build_snapshot_from_manifest(config, selection)
-            LOGGER.info("Snapshot update completed")
-            return 0
-        except Exception:
-            LOGGER.exception("Snapshot update failed")
-            return 1
-    return 0
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stderr)
+    args = build_parser().parse_args(argv)
+    try:
+        return _run(args)
+    except (*READ_ERRORS, LookupError, TypeError, EOFError) as exc:
+        LOGGER.error("%s", exc)
+        return 1
