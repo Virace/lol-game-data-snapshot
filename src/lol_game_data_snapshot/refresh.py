@@ -94,66 +94,70 @@ def refresh(
     generator = generator_info()
     results = []
     for patch, candidates in batches.items():
-        LOGGER.info("Checking %s %s %s", region, channel, patch or "current")
-        selected = select_pair(candidates, store.open, patch=patch, channel=channel, region=region)
-        if selected.gap:
-            index = library.gap(index, selected.gap)
-            results.append({"gap": selected.gap})
-            continue
-
-        pair = selected.pair
-        previous = index["pbe"]
-        if (
-            channel == "pbe"
-            and previous
-            and (
-                version_key(pair["game"]["build"]) < version_key(previous["pair"]["game"]["build"])
+        with store.pair_session():
+            LOGGER.info("Checking %s %s %s", region, channel, patch or "current")
+            selected = select_pair(
+                candidates, store.open, patch=patch, channel=channel, region=region
             )
-        ):
-            gap = {
-                "channel": channel,
-                "platform": "windows",
-                "region": region,
-                "patch": pair["patch"],
-                "side": "game",
-                "reason": "older PBE candidate",
-                "failures": selected.failures,
-            }
-            index = library.gap(index, gap)
-            results.append({"gap": gap})
-            continue
-        index = library.accept(
-            index,
-            pair,
-            scope,
-            discovered_at=started,
-            failures=selected.failures,
-            current=bool(current),
-        )
-        selector = "pbe" if channel == "pbe" else pair["patch"]
-        entry = find_entry(index, selector)
-        reuse = False
-        if (
-            not pairs_only
-            and not rebuild
-            and game_dir is None
-            and entry["coverage"]["status"] == "ready"
-        ):
-            try:
-                library.load(entry)
-                reuse = True
-            except (ValueError, OSError):
-                LOGGER.warning("Damaged or missing snapshot, rebuilding %s", selector)
-        if not pairs_only and not reuse:
-            LOGGER.info("Analyzing %s %s", selector, scope["language"])
-            try:
-                snapshot = build_snapshot(pair, store, scope, game_dir=game_dir)
-            except READ_ERRORS as exc:
-                index = library.finish(
-                    index, pair, None, generator=generator, error=failure_reason(exc)
+            if selected.gap:
+                index = library.gap(index, selected.gap)
+                results.append({"gap": selected.gap})
+                continue
+
+            pair = selected.pair
+            previous = index["pbe"]
+            if (
+                channel == "pbe"
+                and previous
+                and (
+                    version_key(pair["game"]["build"])
+                    < version_key(previous["pair"]["game"]["build"])
                 )
-            else:
-                index = library.finish(index, pair, snapshot, generator=generator)
+            ):
+                gap = {
+                    "channel": channel,
+                    "platform": "windows",
+                    "region": region,
+                    "patch": pair["patch"],
+                    "side": "game",
+                    "reason": "older PBE candidate",
+                    "failures": selected.failures,
+                }
+                index = library.gap(index, gap)
+                results.append({"gap": gap})
+                continue
+            index = library.accept(
+                index,
+                pair,
+                scope,
+                discovered_at=started,
+                failures=selected.failures,
+                current=bool(current),
+            )
+            selector = "pbe" if channel == "pbe" else pair["patch"]
             entry = find_entry(index, selector)
-        results.append({"entry": entry, "reusedSnapshot": reuse})
+            reuse = False
+            if (
+                not pairs_only
+                and not rebuild
+                and game_dir is None
+                and entry["coverage"]["status"] == "ready"
+            ):
+                try:
+                    library.load(entry)
+                    reuse = True
+                except (ValueError, OSError):
+                    LOGGER.warning("Damaged or missing snapshot, rebuilding %s", selector)
+            if not pairs_only and not reuse:
+                LOGGER.info("Analyzing %s %s", selector, scope["language"])
+                try:
+                    snapshot = build_snapshot(pair, store, scope, game_dir=game_dir)
+                except READ_ERRORS as exc:
+                    index = library.finish(
+                        index, pair, None, generator=generator, error=failure_reason(exc)
+                    )
+                else:
+                    index = library.finish(index, pair, snapshot, generator=generator)
+                entry = find_entry(index, selector)
+            results.append({"entry": entry, "reusedSnapshot": reuse})
     return results

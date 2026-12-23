@@ -1,4 +1,4 @@
-"""绑定实际 RMAN；清单缓存和本地客户端文件都要先按来源核验。"""
+"""绑定实际 RMAN，清单缓存和本地客户端文件都要先按来源核验。"""
 
 from __future__ import annotations
 
@@ -34,6 +34,7 @@ class ManifestStore:
         self.workers = workers
         self.inputs: dict[str, Path] = {}
         self.stats: Counter[str] = Counter()
+        self._idle: dict[str, Manifest] | None = None
 
     def register(self, value: str) -> str:
         """接收 16 位 ID 或本地 RMAN。文件名含 ID 时必须与头部一致。"""
@@ -84,16 +85,39 @@ class ManifestStore:
             raise
         return manifest
 
+    def _close(self, manifest: Manifest) -> None:
+        stats = manifest.stats
+        self.stats["bundleRequests"] += stats.requests
+        self.stats["bundleBytes"] += stats.transferred_bytes
+        self.stats["retries"] += stats.retries
+        manifest.close()
+
+    @contextmanager
+    def pair_session(self) -> Iterator[None]:
+        """仅在当前补丁的选择和分析之间复用清单及已验分片，退出时释放。"""
+        if self._idle is not None:
+            raise RuntimeError("manifest session already in use")
+        self._idle = {}
+        try:
+            yield
+        finally:
+            idle, self._idle = self._idle, None
+            for manifest in idle.values():
+                self._close(manifest)
+
     @contextmanager
     def open(self, token: str) -> Iterator[Manifest]:
-        with self._open(token) as manifest:
-            try:
-                yield manifest
-            finally:
-                stats = manifest.stats
-                self.stats["bundleRequests"] += stats.requests
-                self.stats["bundleBytes"] += stats.transferred_bytes
-                self.stats["retries"] += stats.retries
+        idle = self._idle
+        if idle is not None and token not in idle and len(idle) >= 2:
+            self._close(idle.pop(next(iter(idle))))
+        manifest = idle.pop(token) if idle is not None and token in idle else self._open(token)
+        try:
+            yield manifest
+        finally:
+            if idle is not None and idle is self._idle and token not in idle:
+                idle[token] = manifest
+            else:
+                self._close(manifest)
 
 
 @contextmanager
