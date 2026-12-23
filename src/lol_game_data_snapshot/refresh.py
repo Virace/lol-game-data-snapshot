@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import __version__
 from .discovery import DiscoveryError, discover_archive, discover_current
-from .library import Library, find_entry, now
+from .library import Library, RetainedEntryError, find_entry, now
 from .pairs import (
     READ_ERRORS,
     failure_reason,
@@ -41,6 +41,33 @@ def generator_info() -> dict:
     except (OSError, subprocess.CalledProcessError):
         pass
     return info
+
+
+def _analyze(
+    library: Library,
+    store: ManifestStore,
+    index: dict,
+    entry: dict,
+    generator: dict,
+    *,
+    rebuild: bool,
+    game_dir: Path | None,
+) -> tuple[dict, bool]:
+    pair = entry["pair"]
+    if not rebuild and game_dir is None and entry["coverage"]["status"] == "ready":
+        try:
+            library.load(entry)
+            return index, True
+        except (ValueError, OSError):
+            LOGGER.warning("Damaged or missing snapshot, rebuilding %s", pair["patch"])
+    LOGGER.info("Analyzing %s %s", pair["patch"], entry["scope"]["language"])
+    error = None
+    try:
+        snapshot = build_snapshot(pair, store, entry["scope"], game_dir=game_dir)
+    except READ_ERRORS as exc:
+        snapshot = None
+        error = failure_reason(exc)
+    return library.finish(index, pair, snapshot, generator=generator, error=error), False
 
 
 def refresh(
@@ -126,38 +153,31 @@ def refresh(
                 index = library.gap(index, gap)
                 results.append({"gap": gap})
                 continue
-            index = library.accept(
-                index,
-                pair,
-                scope,
-                discovered_at=started,
-                failures=selected.failures,
-                current=bool(current),
-            )
             selector = "pbe" if channel == "pbe" else pair["patch"]
-            entry = find_entry(index, selector)
-            reuse = False
-            if (
-                not pairs_only
-                and not rebuild
-                and game_dir is None
-                and entry["coverage"]["status"] == "ready"
-            ):
-                try:
-                    library.load(entry)
-                    reuse = True
-                except (ValueError, OSError):
-                    LOGGER.warning("Damaged or missing snapshot, rebuilding %s", selector)
-            if not pairs_only and not reuse:
-                LOGGER.info("Analyzing %s %s", selector, scope["language"])
-                try:
-                    snapshot = build_snapshot(pair, store, scope, game_dir=game_dir)
-                except READ_ERRORS as exc:
-                    index = library.finish(
-                        index, pair, None, generator=generator, error=failure_reason(exc)
+            try:
+                index = library.accept(
+                    index,
+                    pair,
+                    scope,
+                    discovered_at=started,
+                    failures=selected.failures,
+                    current=bool(current),
+                )
+                reuse = False
+                if not pairs_only:
+                    index, reuse = _analyze(
+                        library,
+                        store,
+                        index,
+                        find_entry(index, selector),
+                        generator,
+                        rebuild=rebuild,
+                        game_dir=game_dir,
                     )
-                else:
-                    index = library.finish(index, pair, snapshot, generator=generator)
-                entry = find_entry(index, selector)
-            results.append({"entry": entry, "reusedSnapshot": reuse})
+            except RetainedEntryError as exc:
+                # 只隔离本补丁的拒绝替换。目录竞争或写入失败仍须停止，避免继续用旧目录。
+                LOGGER.warning("%s: %s", selector, exc)
+                results.append({"entry": find_entry(index, selector), "error": str(exc)})
+                continue
+            results.append({"entry": find_entry(index, selector), "reusedSnapshot": reuse})
     return results

@@ -143,7 +143,9 @@ def _collect(args: argparse.Namespace, lib: Library) -> int:
     _emit({"results": results, "stats": store.stats})
     return int(
         any(
-            "gap" in r or (not args.pairs_only and r["entry"]["coverage"]["status"] != "ready")
+            "gap" in r
+            or "error" in r
+            or (not args.pairs_only and r["entry"]["coverage"]["status"] != "ready")
             for r in results
         )
     )

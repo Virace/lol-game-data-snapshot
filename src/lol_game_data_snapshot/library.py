@@ -18,6 +18,10 @@ PREFIX = "/audio-data/v1/"
 AVAILABLE = {"ready", "partial"}
 
 
+class RetainedEntryError(ValueError):
+    """当前补丁不能替换已有条目，允许继续处理批次中其他补丁。"""
+
+
 def now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -234,7 +238,7 @@ class Library:
         ]
         previous = next((e for e in entries(old) if _same_slot(e["pair"], pair)), None)
         if previous and pair["channel"] == "live" and _older_build(pair, previous["pair"]):
-            raise ValueError("refusing to replace a verified patch with an older build")
+            raise RetainedEntryError("refusing to replace a verified patch with an older build")
         same = previous and previous["pair"] == pair and previous["rulesRevision"] == RULES_REVISION
         item = (
             deepcopy(previous)
@@ -271,7 +275,8 @@ class Library:
         if item["coverage"]["status"] == "ready" and (
             snapshot is None or snapshot["coverage"]["status"] != "ready"
         ):
-            raise ValueError("incomplete rescan; keeping the verified snapshot of the same pair")
+            reason = error or (snapshot["coverage"]["status"] if snapshot else "failed")
+            raise RetainedEntryError(f"keeping ready snapshot after incomplete rescan ({reason})")
         prior = item.pop("snapshot", None)
         item.pop("error", None)
         item.pop("issues", None)
@@ -294,7 +299,7 @@ class Library:
         if prior and prior == item.get("snapshot"):
             return old
         if prior and "snapshot" not in item:
-            raise ValueError("rescan failed; keeping previously verified snapshot of the same pair")
+            raise RetainedEntryError("keeping previous snapshot after failed rescan")
         item["generator"] = generator
         item["dataRevision"] = old["revision"] + 1
         return self._save(old, new, backup=bool(prior), record=item if "snapshot" in item else None)

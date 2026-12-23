@@ -8,8 +8,10 @@ from pathlib import Path
 
 import pytest
 
+from lol_game_data_snapshot import refresh
 from lol_game_data_snapshot.cli import main
 from lol_game_data_snapshot.library import Library, find_entry, now
+from lol_game_data_snapshot.pairs import PairResult
 from lol_game_data_snapshot.records import export_records, read_records
 from lol_game_data_snapshot.snapshot import pack, unpack
 
@@ -60,6 +62,29 @@ def _accept(lib, index, snapshot):
 def _publish(lib, index, snapshot):
     pending = _accept(lib, index, snapshot)
     return lib.finish(pending, snapshot["pair"], snapshot, generator={"version": "test"})
+
+
+def test_failed_rescan_keeps_old_package_and_finishes_the_batch(tmp_path, monkeypatch, capsys):
+    lib = Library(tmp_path)
+    old, new = [SAMPLE.load(item) for item in SAMPLE.read()["live"]]
+    initial = _publish(lib, lib.read(), old)
+    # 直接从两份已核验的来源开始，模拟第一份重扫期间的读取故障。
+    pairs = {s["pair"]["patch"]: s["pair"] for s in (old, new)}
+    monkeypatch.setattr(refresh, "discover_archive", lambda **kw: pairs)
+    monkeypatch.setattr(refresh, "select_pair", lambda pair, *a, **kw: PairResult(pair, None, []))
+
+    def analyze(pair, *args, **kwargs):
+        if pair == old["pair"]:
+            raise OSError("read failed")
+        return new
+
+    monkeypatch.setattr(refresh, "build_snapshot", analyze)
+    args = ["refresh", "--root", str(tmp_path), "--rebuild", "--alias", "Annie"]
+    assert main([*args, "--patch", "10.11", "--patch", "16.24"]) == 1
+    first, second = json.loads(capsys.readouterr().out)["results"]
+    assert first["error"] and first["entry"]["snapshot"] == initial["live"][0]["snapshot"]
+    assert "error" not in second
+    assert [lib.load(item) for item in lib.read()["live"]] == [old, new]
 
 
 def test_same_patch_pbe_expires_and_cannot_be_replaced_by_a_late_job(tmp_path):
