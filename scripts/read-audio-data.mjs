@@ -13,15 +13,24 @@ async function get(origin, path) {
   return response;
 }
 
-function checkEntry(entry, channel) {
+function checkEntry(entry, channel, scope) {
   const pair = entry.pair;
   check(pair.channel === channel && pair.platform === "windows", "Wrong source");
-  check(entry.verification === "verified" && entry.verifiedAt, "Unverified pair");
-  check((channel === "pbe") === (pair.region === "PBE1"), "Wrong region");
-  check(/^\d+\.\d+$/.test(pair.patch), "Invalid patch");
+  check(entry.verification === "verified" && typeof entry.stale === "boolean" &&
+    typeof entry.verifiedAt === "string" && Number.isFinite(Date.parse(entry.verifiedAt)),
+    "Unverified pair");
+  check(typeof pair.region === "string" && /^[A-Z0-9]+$/.test(pair.region) &&
+    (channel === "pbe" ? pair.region === "PBE1" : !pair.region.startsWith("PBE")), "Wrong region");
+  check(typeof pair.patch === "string" && /^\d+\.\d+$/.test(pair.patch), "Invalid patch");
+  check(scope && same(entry.scope, scope), "Wrong scope");
+  const status = entry.coverage.status;
+  check(["pending", "failed", "unavailable", "partial", "ready"].includes(status) &&
+    (["partial", "ready"].includes(status) === Boolean(entry.snapshot)), "Bad analysis status");
   for (const side of [pair.game, pair.lcu]) {
-    check(/^[0-9A-F]{16}$/.test(side.id) && side.sources.length, "Invalid manifest");
-    check(/^\d+\.\d+\.\d+$/.test(side.build) &&
+    check(typeof side.id === "string" && /^[0-9A-F]{16}$/.test(side.id) &&
+      Array.isArray(side.sources) && side.sources.length &&
+      side.sources.every(url => typeof url === "string" && url.trim()), "Invalid manifest");
+    check(typeof side.build === "string" && /^\d+\.\d+\.\d+$/.test(side.build) &&
       side.build.slice(0, side.build.lastIndexOf(".")) === pair.patch, "Build mismatch");
   }
   check(pair.game.id !== pair.lcu.id, "Duplicate manifest");
@@ -29,10 +38,17 @@ function checkEntry(entry, channel) {
 
 export async function readIndex(origin = location.origin) {
   const index = await (await get(origin, prefix + "index.json")).json();
-  check(index.schemaVersion === 1 && Array.isArray(index.live), "Unsupported index");
+  check(index.schemaVersion === 1 && Array.isArray(index.live) && Array.isArray(index.gaps) &&
+    Number.isSafeInteger(index.revision) && index.revision >= 0, "Unsupported index");
+  if (index.scope !== null) {
+    const {language, aliases} = index.scope;
+    check(typeof language === "string" && /^[a-z]{2}_[A-Z]{2}$/.test(language) &&
+      Array.isArray(aliases) && aliases.every((alias, i) => typeof alias === "string" &&
+        /^[a-z0-9_-]+$/.test(alias) && (i === 0 || aliases[i - 1] < alias)), "Invalid scope");
+  }
   let previous;
   for (const entry of index.live) {
-    checkEntry(entry, "live");
+    checkEntry(entry, "live", index.scope);
     const [major, minor] = entry.pair.patch.split(".").map(Number);
     if (previous) {
       check(major > previous.major || (major === previous.major && minor > previous.minor),
@@ -41,7 +57,7 @@ export async function readIndex(origin = location.origin) {
     }
     previous = {major, minor, region: entry.pair.region};
   }
-  if (index.pbe) checkEntry(index.pbe, "pbe");
+  if (index.pbe !== null) checkEntry(index.pbe, "pbe", index.scope);
   return index;
 }
 
@@ -92,8 +108,12 @@ export async function readEndpoints(index, left = "latest", right = "pbe", origi
 }
 
 if (import.meta.main && globalThis.process?.versions?.node) {
-  const [, , origin = "http://127.0.0.1:8765", left, right] = process.argv;
+  const [, , origin = "http://127.0.0.1:8765", left = "latest", right = "pbe"] = process.argv;
   const index = await readIndex(origin);
   const data = await readEndpoints(index, left, right, origin);
-  console.log(JSON.stringify(data.map(({pair, coverage}) => ({pair, coverage})), null, 2));
+  const result = data.map(({pair, coverage}, i) => {
+    const {verifiedAt, stale} = select(index, [left, right][i]);
+    return {pair, coverage, verifiedAt, stale};
+  });
+  console.log(JSON.stringify(result, null, 2));
 }

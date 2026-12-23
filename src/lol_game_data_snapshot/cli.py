@@ -161,10 +161,15 @@ def _package(path: Path, expected: str | None = None) -> dict:
 
 
 def _summary(report: dict) -> dict:
-    result = {key: report[key] for key in ("left", "right", "status", "summary")}
-    if "gaps" in report:
-        result["gaps"] = report["gaps"]
-    return result
+    fields = ("left", "right", "status", "summary", "gaps", "stale")
+    return {key: report[key] for key in fields if key in report}
+
+
+def _mark_stale(report: dict, left: dict | None, right: dict | None) -> None:
+    # 过期的是目录指针。独立包没有刷新状态，不能借用同名补丁的核验时间。
+    for side, item in (("left", left), ("right", right)):
+        if item and item["stale"]:
+            report.setdefault("stale", {})[side] = item["verifiedAt"]
 
 
 def _compare(args: argparse.Namespace, lib: Library) -> None:
@@ -172,20 +177,21 @@ def _compare(args: argparse.Namespace, lib: Library) -> None:
     if args.command == "compare":
         selectors = (args.left, args.right)
         index = lib.read() if any(not key.endswith(".gz") for key in selectors) else None
+        selected = [None if s.endswith(".gz") else find_entry(index, s) for s in selectors]
         left, right = [
-            _package(Path(s)) if s.endswith(".gz") else lib.load(find_entry(index, s))
-            for s in selectors
+            _package(Path(s)) if item is None else lib.load(item)
+            for s, item in zip(selectors, selected, strict=True)
         ]
         report = compare_snapshots(left, right, summary_only=summary_only)
+        _mark_stale(report, *selected)
     else:
         index = lib.read()
         gaps = [g["patch"] for g in index["gaps"] if g["channel"] == "live" and g["patch"]]
         gaps.extend(e["pair"]["patch"] for e in index["live"] if "snapshot" not in e)
-        report = timeline(
-            (lib.load(e) for e in index["live"] if "snapshot" in e),
-            gaps=gaps,
-            summary_only=summary_only,
-        )
+        selected = [e for e in index["live"] if "snapshot" in e]
+        report = timeline(map(lib.load, selected), gaps=gaps, summary_only=summary_only)
+        for interval, left, right in zip(report, selected[:-1], selected[1:], strict=True):
+            _mark_stale(interval, left, right)
     if args.output:
         write_json(args.output, report)
         report = (
