@@ -4,8 +4,8 @@ version = "0.1.0"
 description = "Build verified League of Legends manifest pairs and offline voice history."
 requires-python = ">=3.10"
 dependencies = [
-    "league-tools>=3.0.1,<4",
-    "riotmanifest>=3.0.0,<4",
+    "league-tools==3.0.1",
+    "riotmanifest==3.0.0",
 ]
 
 [project.scripts]

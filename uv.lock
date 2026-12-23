@@ -416,8 +416,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "league-tools", specifier = ">=3.0.1,<4" },
-    { name = "riotmanifest", specifier = ">=3.0.0,<4" },
+    { name = "league-tools", specifier = "==3.0.1" },
+    { name = "riotmanifest", specifier = "==3.0.0" },
 ]
 
 [package.metadata.requires-dev]
