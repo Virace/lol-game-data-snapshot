@@ -52,8 +52,7 @@ class _Group:
     events: list[dict] = field(default_factory=list)
     bindings: list[dict] = field(default_factory=list)
     fragments: list[dict] = field(default_factory=list)
-    media: Counter[tuple[str, str, int]] = field(default_factory=Counter)
-    sources: set[tuple[str, str]] = field(default_factory=set)
+    sources: dict[tuple[str, str], dict] = field(default_factory=dict)
     units: set[tuple[str, str]] = field(default_factory=set)
     incomplete: bool = False
 
@@ -75,7 +74,7 @@ class _Group:
         source = (container["archive"], container["pathHash"])
         if source in self.sources:
             return
-        self.sources.add(source)
+        self.sources[source] = container
         if role == "events":
             self.events.append({"bankSha256": container["sha256"]})
             self.bindings.append({"pathHash": source[1], "bankSha256": container["sha256"]})
@@ -84,12 +83,19 @@ class _Group:
         if container["kind"] not in {"bnk", "wpk"} or media_issues:
             self.incomplete = True
         for record in container["media"]:
-            if record["state"] == "complete" and record.get("sha256"):
-                self.media[record["id"], record["sha256"], record["length"]] += 1
-            else:
+            if record["state"] != "complete" or not record.get("sha256"):
                 self.fragments.append(record)
                 if record["state"] != "preload":
                     self.incomplete = True
+
+    def count_media(self) -> Counter:
+        # 只为正在比较的归属计数，避免共享同一语音的每个皮肤常驻一份媒体表。
+        return Counter(
+            (row["id"], row["sha256"], row["length"])
+            for container in self.sources.values()
+            for row in container["media"]
+            if row["state"] == "complete" and row.get("sha256")
+        )
 
 
 def _group(snapshot: dict) -> tuple[dict, list[dict]]:
@@ -145,11 +151,16 @@ def _index_media(records: Counter) -> tuple[Counter, Counter]:
     return ids, originals
 
 
-def _media(before: _Group, after: _Group) -> dict:
-    old = before.media - after.media
-    new = after.media - before.media
-    observed = {"before": _media_rows(old), "after": _media_rows(new)}
-    if any(g.incomplete or (g.fragments and not g.media) for g in (before, after)):
+def _media(before: _Group, after: _Group, *, details: bool) -> dict:
+    left, right = before.count_media(), after.count_media()
+    old, new = left - right, right - left
+    observed = {"before": _media_rows(old), "after": _media_rows(new)} if details else {}
+    if (
+        before.incomplete
+        or after.incomplete
+        or (before.fragments and not left)
+        or (after.fragments and not right)
+    ):
         return {"status": "unknown", **observed}
     if not old and not new:
         return {"status": "unchanged"}
@@ -235,7 +246,7 @@ def _reference_changes(before: _Group, after: _Group) -> dict:
     return changes
 
 
-def compare_snapshots(left: dict, right: dict) -> dict:
+def compare_snapshots(left: dict, right: dict, *, summary_only: bool = False) -> dict:
     """按已确认的英雄、皮肤、角色比较同范围的快照，只返回变化或未决的分组。
 
     originals 统计容器实存的完整原件，byOwner 按每个归属内的媒体记录次数计数。
@@ -265,7 +276,9 @@ def compare_snapshots(left: dict, right: dict) -> dict:
             or (key not in new and right_partial)
         )
         before, after = old.get(key, _Group()), new.get(key, _Group())
-        media = {"status": "unknown"} if missing else _media(before, after)
+        media = (
+            {"status": "unknown"} if missing else _media(before, after, details=not summary_only)
+        )
         extra = {} if missing else _reference_changes(before, after)
         if media["status"] == "unchanged" and not extra:
             continue
@@ -276,6 +289,8 @@ def compare_snapshots(left: dict, right: dict) -> dict:
             by_owner[name] += media.get(name, 0)
         for name in ("sameIdChanged", "renumbered"):
             by_owner[name] += sum(row["count"] for row in media.get(name, ()))
+        if summary_only:
+            continue
         groups.append(
             {
                 "championId": key[0],
@@ -288,14 +303,19 @@ def compare_snapshots(left: dict, right: dict) -> dict:
         )
 
     uncertain = left_partial or right_partial or bool(by_owner["unknown"])
-    return {
+    result = {
         "left": left["pair"],
         "right": right["pair"],
+        "status": "changed" if changed else "unknown" if uncertain else "unchanged",
+        "summary": {"originals": _originals(left, right, uncertain), "byOwner": by_owner},
+    }
+    if summary_only:
+        return result
+    return {
+        **result,
         "rulesRevision": left["rulesRevision"],
         "scope": left["scope"],
         "coverage": {"left": left["coverage"], "right": right["coverage"]},
-        "status": "changed" if changed else "unknown" if uncertain else "unchanged",
-        "summary": {"originals": _originals(left, right, uncertain), "byOwner": by_owner},
         "groups": groups,
         "catalog": catalog,
         "archives": archives,
@@ -304,7 +324,9 @@ def compare_snapshots(left: dict, right: dict) -> dict:
     }
 
 
-def timeline(snapshots: Iterable[dict], *, gaps: Iterable[str] = ()) -> list[dict]:
+def timeline(
+    snapshots: Iterable[dict], *, gaps: Iterable[str] = (), summary_only: bool = False
+) -> list[dict]:
     """按传入的递增采样顺序生成相邻区间。gaps 仅列明已知缺口。"""
     known_gaps = sorted({normalize_patch(patch) for patch in gaps}, key=version_key)
     previous = None
@@ -318,7 +340,7 @@ def timeline(snapshots: Iterable[dict], *, gaps: Iterable[str] = ()) -> list[dic
             end = version_key(pair["patch"])
             if previous["pair"]["region"] != pair["region"] or start >= end:
                 raise ValueError("timeline requires increasing patches in one region")
-            interval = compare_snapshots(previous, snapshot)
+            interval = compare_snapshots(previous, snapshot, summary_only=summary_only)
             interval["gaps"] = [patch for patch in known_gaps if start < version_key(patch) < end]
             intervals.append(interval)
         previous = snapshot

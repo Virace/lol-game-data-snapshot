@@ -166,6 +166,7 @@ def _summary(report: dict) -> dict:
 
 
 def _compare(args: argparse.Namespace, lib: Library) -> None:
+    summary_only = args.summary and not args.output
     if args.command == "compare":
         selectors = (args.left, args.right)
         index = lib.read() if any(not key.endswith(".gz") for key in selectors) else None
@@ -173,17 +174,22 @@ def _compare(args: argparse.Namespace, lib: Library) -> None:
             _package(Path(s)) if s.endswith(".gz") else lib.load(find_entry(index, s))
             for s in selectors
         ]
-        report = compare_snapshots(left, right)
-        summary = _summary(report)
+        report = compare_snapshots(left, right, summary_only=summary_only)
     else:
         index = lib.read()
         gaps = [g["patch"] for g in index["gaps"] if g["channel"] == "live" and g["patch"]]
         gaps.extend(e["pair"]["patch"] for e in index["live"] if "snapshot" not in e)
-        report = timeline((lib.load(e) for e in index["live"] if "snapshot" in e), gaps=gaps)
-        summary = [_summary(row) for row in report]
+        report = timeline(
+            (lib.load(e) for e in index["live"] if "snapshot" in e),
+            gaps=gaps,
+            summary_only=summary_only,
+        )
     if args.output:
         write_json(args.output, report)
-    _emit(summary if args.output or args.summary else report)
+        report = (
+            _summary(report) if args.command == "compare" else [_summary(row) for row in report]
+        )
+    _emit(report)
 
 
 def _run(args: argparse.Namespace) -> int:
