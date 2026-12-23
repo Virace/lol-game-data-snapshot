@@ -178,10 +178,27 @@ class Library:
         return new
 
     def rollback(self) -> dict:
-        current = self.read()
-        previous = json.loads(self.previous.read_bytes())
-        self.verify(previous)
-        return self._save(current, previous)
+        """当前目录截断或丢包时也可恢复，坏目录不能覆盖可用备份。"""
+        with _lock(self.root / "index.lock"):
+            previous = json.loads(self.previous.read_bytes())
+            self.verify(previous)
+            revision = previous["revision"]
+            try:
+                current = self.read()
+                revision = max(revision, current["revision"])
+                self.verify(current)
+            except (ValueError, LookupError, TypeError, AttributeError, FileNotFoundError):
+                current = None
+            if not current or not current["revision"]:
+                # 当前目录缺失时，避免后续重用已经登记过的正式服修订号。
+                for path in (self.root / "history").glob("*/*/*.json"):
+                    if path.stem.isdecimal():
+                        revision = max(revision, int(path.stem))
+            previous["revision"] = revision + 1
+            write_json(self.path, previous)
+            if current and current["revision"]:
+                write_json(self.previous, current)
+            return previous
 
     def gap(self, old: dict, gap: dict) -> dict:
         """未配齐时只记录新失败。PBE 原指针和原核验时间仍属于上一对。"""

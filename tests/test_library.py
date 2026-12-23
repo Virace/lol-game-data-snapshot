@@ -120,3 +120,17 @@ def test_latest_pending_does_not_fall_back_and_failed_readback_keeps_previous(
             lib.finish(pending, new["pair"], new, generator={})
     assert lib.read() == pending
     assert lib.rollback()["live"] == first["live"]
+
+
+def test_truncated_index_can_recover_without_destroying_the_valid_backup(tmp_path):
+    lib = Library(tmp_path)
+    old, new = [SAMPLE.load(item) for item in SAMPLE.read()["live"]]
+    first = _publish(lib, lib.read(), old)
+    latest = _publish(lib, first, new)
+    backup = lib.previous.read_bytes()
+    lib.path.write_bytes(b'{"revision":4,"live":[')
+    restored = lib.rollback()
+    assert restored["live"] == first["live"]
+    assert restored["revision"] > latest["revision"]
+    assert lib.previous.read_bytes() == backup
+    lib.verify(lib.read())
