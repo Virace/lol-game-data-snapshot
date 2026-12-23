@@ -1,93 +1,89 @@
 # lol-game-data-snapshot
 
-Current League of Legends LCU JSON snapshot generated from Riot client manifests.
+从英雄联盟 Windows 清单生成按补丁查询的英雄语音历史。正式服使用同一地区的 LCU 和 GAME 清单对，PBE 只保留当前入口。LCU 提供当时的英雄、皮肤和炫彩资料，GAME 提供 BIN 引用、语音容器和 WEM 原件摘要。默认语言为 `zh_CN`。
 
-`main` is the latest snapshot. Use Git commit references for historical reads.
+**直接试用**　仓内的[安妮样本](examples/annie/site/audio-data/v1/index.json)包含 10.11 和 16.24 两份正式服快照。取得这两个压缩包后可以离线比较。包里没有音频、图片、客户端文件或可供试听的音轨。
 
-The repository stores JSON only. Audio files, image files, WAD files, and GAME resources are not committed.
+**Legacy LCU users**　Use [the pinned 16.24 metadata](https://raw.githubusercontent.com/Virace/lol-game-data-snapshot/9a852dedf5c072340f39af78c6648ad5e7190597/metadata.json) and the same commit for [JSON files](https://raw.githubusercontent.com/Virace/lol-game-data-snapshot/9a852dedf5c072340f39af78c6648ad5e7190597/global/zh_CN/v1/champion-summary.json). The old mirror and `update` command are retired in 0.2.0. [Migration notes](#旧版大厅数据).
 
-## Layout
+## 运行离线样本
 
-Files mirror the LCU plugin path `plugins/rcp-be-lol-game-data/global/{language}/v1/...`:
+使用 CPython 3.10 及以上的标准版本和 uv。第一次安装依赖需要可用的包源或本机缓存。以下命令从仓库根目录执行。
+
+```sh
+uv sync --locked
+uv run --locked lol-game-data-snapshot verify --root examples/annie
+uv run --locked lol-game-data-snapshot compare 10.11 16.24 --root examples/annie --summary
+```
+
+`summary.originals` 按实际容器中的完整记录统计。安妮样本两端各有 48 条记录，按内容去重后分别有 47 和 48 种，交集为零。`summary.byOwner` 按英雄、皮肤和角色分别累计，共享语音会出现多次。去掉 `--summary` 可查看具体归属、路径、事件和未决记录。
+
+也可把两个 `.json.gz` 路径直接传给 `compare`，此时无需索引、缓存或网络。用 `--output report.json` 将详细报告写入文件并在终端查看摘要。
+
+## 生成自己的目录
+
+运行数据默认保存在忽略跟踪的 `.audio-history/`。各子命令接受 `--help`。相同 `--root` 使用相同语言、英雄范围和正式服地区。样本目录供只读使用。
+
+```sh
+uv run --locked lol-game-data-snapshot list --patch 10.11 --patch 16.24
+uv run --locked lol-game-data-snapshot refresh --patch 10.11 --patch 16.24 --alias Annie
+uv run --locked lol-game-data-snapshot refresh --current pbe --alias Annie
+uv run --locked lol-game-data-snapshot compare latest pbe --summary
+uv run --locked lol-game-data-snapshot timeline --summary
+```
+
+- `list` 只读取[固定归档](https://github.com/Morilli/riot-manifests/tree/6f3882ccb145a6ac5fafee2dd53d241276ff95e4/LoL/NA1/windows)的候选记录。省略 `--patch` 可列出所有候选，不下载 RMAN。
+- `refresh` 只处理显式指定的补丁或 `--current live`、`--current pbe` 中的一个。正式服默认 NA1，可指定 `--region`。重复传入 `--patch` 组成一批，逐个保存核验结果。`--pairs-only` 只核验清单，尚无快照时标为 `pending`。它也会固定范围，准备稍后分析安妮时应同时传 `--alias Annie`，省略别名表示全部英雄。
+- 重复传入 `--alias` 选择多个英雄。`--all-champions` 会读取整个补丁的目标语言，可能传输数 GiB。请给全量任务单独指定 `--root`。`--language` 默认 `zh_CN`，其他语言的覆盖以当版清单为准。
+- 再次运行同一批次会复核来源、跳过完好的就绪包并重试未决项。`--rebuild` 强制重新组装快照，仍会复用有依据的缓存。`--cache` 可单独指定缓存位置，`--workers` 默认 6。
+- `latest` 始终指向此目录里补丁号最大的正式服清单对。它没有快照时会提示状态。`timeline` 只比较目录中相邻的正式服采样，另列已知缺口，无法推断未采集的热修。
+
+普通命令向标准输出写 UTF-8 JSON，日志写到标准错误。成功返回 0。核验失败、批次有缺口或请求的分析未就绪返回 1，其他已完成的补丁保留。参数解析错误返回 2。`verify` 检查已有数据的一致性，允许目录包含明确登记的缺口。
+
+分批执行时检查 `refresh` 的 `results[]`。无有效清单对时看 `gap`。有 `entry` 时同时检查 `error` 和 `entry.coverage.status`，重扫失败可能保留上一次就绪的包。可单独重试失败的 `--patch`。目录被其他任务更新时，本次写入会停止，重试前须重新读取目录。`stats` 统计本次清单和 Bundle 读取、容器复用等信息，不含历史归档下载和当前投放查询。
+
+### 本地文件和离线边界
+
+```sh
+uv run --locked lol-game-data-snapshot probe --game 0B0F3C271A92C902 --lcu B7BB62282C6C68D2
+uv run --locked lol-game-data-snapshot refresh --patch 16.24 --alias Annie --game-dir "D:/Riot Games/League of Legends/Game"
+```
+
+`probe` 的两个参数分别接受 16 位清单 ID 或本地 `.manifest` 路径。它检查 RMAN、Windows 特征和实际构建，手填的渠道、地区只作上下文，不写入可信目录。仅有 RMAN 仍需读取包含构建信息的 Bundle。`--bundles DIR` 使用本地 `<16 位大写 ID>.bundle`。`--offline` 禁止访问归档和 CDN，清单验证需有本地 Bundle，归档模式还需已有归档和清单缓存。
+
+`--game-dir` 从给定目录下的 `DATA/FINAL/Champions/` 尝试读取本地 WAD。现有文件必须逐分片匹配所选清单。缺少文件时走已配置的 Bundle 来源。这里只读客户端文件。
+
+### 接入和维护
+
+```sh
+uv run --locked lol-game-data-snapshot serve --root examples/annie
+```
+
+从另一个终端运行 `node scripts/read-audio-data.mjs http://127.0.0.1:8765 10.11 16.24` 可用 Node 24 及以上版本验证两端读取。浏览器可将 [ES 模块](scripts/read-audio-data.mjs)接入同源页面。接口、状态、缓存键和文本归档见[语音历史数据契约 v1](docs/audio-data-v1.md)。
+
+```sh
+uv run --locked lol-game-data-snapshot export 16.24 .audio-history/text/16.24 --root examples/annie
+uv run --locked lol-game-data-snapshot pack .audio-history/text/16.24 .audio-history/16.24.json.gz
+uv run --locked lol-game-data-snapshot verify .audio-history/16.24.json.gz
+```
+
+`export` 仅接收正式服，目标目录须为空或尚不存在。`verify` 读取摘要目录中的包时会自动检查地址。验证拷出的单个包可加 `--sha256` 和预期的压缩摘要。日常检查使用以下命令。
+
+```sh
+uv run --locked ruff check
+uv run --locked ruff format --check
+uv run --locked pytest -q
+```
+
+[工作流](.github/workflows/update.yml)为手动只读校验。仓内命令不会推送 Git、回填所有历史或部署云端资源。
+
+## 旧版大厅数据
+
+原 `global/{language}/v1/` 与根 `metadata.json` 保留原格式。迁移时核对的最后一份旧快照是 OC1 16.24，LCU `02E01938AE89B069`，提交 [9a852de](https://github.com/Virace/lol-game-data-snapshot/commit/9a852dedf5c072340f39af78c6648ad5e7190597)。旧读取方请把 `main` 换成所需提交的完整 SHA。更早版本可从 [metadata.json 历史](https://github.com/Virace/lol-game-data-snapshot/commits/9a852dedf5c072340f39af78c6648ad5e7190597/metadata.json)查找。
 
 ```text
-global/{language}/v1/{entry}
+https://raw.githubusercontent.com/Virace/lol-game-data-snapshot/9a852dedf5c072340f39af78c6648ad5e7190597/metadata.json
+https://raw.githubusercontent.com/Virace/lol-game-data-snapshot/9a852dedf5c072340f39af78c6648ad5e7190597/global/{language}/v1/{entry}
 ```
 
-- `{language}`: `default` (en_US) or `zh_CN`
-- `metadata.json` (repository root): snapshot manifest with `gameVersion`, `generatedAt`, `region`, `lcuManifestId`, and the size + sha256 of every committed file
-
-## Raw URLs
-
-URL pattern:
-
-```text
-https://raw.githubusercontent.com/Virace/lol-game-data-snapshot/main/global/{language}/v1/{entry}
-```
-
-Available entries per language:
-
-| Entry | Description |
-| --- | --- |
-| `champion-summary.json` | All champions with id, name, roles (index for `champions/{id}.json`) |
-| `champions/{id}.json` | Full champion detail: skins, spells, passive, lore |
-| `champion-rune-recommendations.json` | Recommended rune pages per champion (`default` only) |
-| `championperkstylemap.json` | Champion to perk style mapping (`default` only) |
-| `items.json` | Items |
-| `maps.json` | Maps |
-| `summoner-spells.json` | Summoner spells |
-| `perks.json` | Runes (perks) |
-| `perkstyles.json` | Rune styles |
-| `queues.json` | Queues |
-| `game-mode-mutators.json` | Game mode mutators |
-| `objectives.json` | Objectives |
-| `skins.json` | All skins |
-| `skinlines.json` | Skin lines |
-| `universes.json` | Universes |
-
-`{id}` in `champions/{id}.json` is the numeric champion id from `champion-summary.json`, e.g. `champions/1.json` for Annie.
-
-Snapshot manifest:
-
-```text
-https://raw.githubusercontent.com/Virace/lol-game-data-snapshot/main/metadata.json
-```
-
-Examples:
-
-```text
-https://raw.githubusercontent.com/Virace/lol-game-data-snapshot/main/global/default/v1/champion-summary.json
-https://raw.githubusercontent.com/Virace/lol-game-data-snapshot/main/global/zh_CN/v1/items.json
-https://raw.githubusercontent.com/Virace/lol-game-data-snapshot/main/global/default/v1/champions/1.json
-```
-
-## How to access
-
-Fetch with any HTTP client, no authentication required:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Virace/lol-game-data-snapshot/main/global/zh_CN/v1/champion-summary.json
-```
-
-To detect updates, poll `metadata.json` and compare `gameVersion` / `lcuManifestId` / `generatedAt`; per-file `sha256` values allow integrity checks and change detection without downloading data files.
-
-### CDN mirror
-
-jsDelivr mirrors the repository and adds CDN caching:
-
-```text
-https://cdn.jsdelivr.net/gh/Virace/lol-game-data-snapshot@main/global/{language}/v1/{entry}
-```
-
-Note that jsDelivr caches `@main` for a while; use a commit reference for guaranteed-fresh reads.
-
-### Historical versions
-
-Every update is a Git commit (message contains the game version). Replace `main` with a commit SHA to pin a snapshot:
-
-```text
-https://raw.githubusercontent.com/Virace/lol-game-data-snapshot/{commit-sha}/global/default/v1/items.json
-https://cdn.jsdelivr.net/gh/Virace/lol-game-data-snapshot@{commit-sha}/global/default/v1/items.json
-```
-
-Browse the commit history of `metadata.json` to find the snapshot for a given game version.
+旧语言目录为 `default` 和 `zh_CN`。旧快照只能说明对应的大厅资料版本，不能据此给历史 GAME 补配 LCU。

@@ -1,0 +1,125 @@
+# 语音历史数据契约 v1
+
+本机后端和浏览器共用一个版本目录和同一组压缩包。先核对目录中的完整清单对，再读取所选两端。比较已有的两个包无需访问 Riot、GitHub、缓存或其他补丁。试听和音频导出仍需按当时的 GAME 来源取得媒体。
+
+## 最小接入
+
+[安妮样本](../examples/annie/site/audio-data/v1/index.json)只覆盖 NA1 Windows 的 `zh_CN`。`aliases` 为 `["annie"]`。样本不携带 PBE 指针，避免将一次预览固化为可查询的历史。运行 [本地生成命令](../README.md#生成自己的目录)可在独立目录增加当前 PBE。
+
+| 补丁 | GAME ID 和构建 | LCU ID 和构建 | 压缩字节 | 完整记录 / 独立内容 |
+|---|---|---|---:|---:|
+| 10.11 | `0B0F3C271A92C902` · 10.11.3233164 | `B7BB62282C6C68D2` · 10.11.3222991 | 4,882 | 48 / 47 |
+| 16.24 | `71598DE0893FA296` · 16.24.8469498 | `02E01938AE89B069` · 16.24.8485056 | 10,431 | 48 / 48 |
+
+本机端可从仓库根目录用 `uv run --locked python` 执行以下代码。`Library` 参数指向含 `site/` 的父目录。打开新会话前保留两侧 ID、构建、渠道和语言，全部校验成功再替换原会话。
+
+```python
+from pathlib import Path
+
+from lol_game_data_snapshot.compare import compare_snapshots
+from lol_game_data_snapshot.library import Library, find_entry
+
+library = Library(Path("examples/annie"))
+index = library.read()
+left = library.load(find_entry(index, "10.11"))
+right = library.load(find_entry(index, "16.24"))
+report = compare_snapshots(left, right)
+print(report["summary"]["originals"])
+```
+
+浏览器端将 [read-audio-data.mjs](../scripts/read-audio-data.mjs) 和 `/audio-data/v1/` 挂到同一站点，以下示例从模块所在目录导入。需支持 Fetch、Web Crypto 和 DecompressionStream。内置 `serve` 仅提供数据路由，未托管页面或脚本。可在本机按 [Node 示例](../README.md#接入和维护)独立核对读取流程。
+
+```js
+import {readIndex, readEndpoints, select} from "./read-audio-data.mjs";
+
+const index = await readIndex();
+const entry = select(index, "16.24");
+if (entry.stale) console.warn("上次核验", entry.verifiedAt);
+const [left, right] = await readEndpoints(index, "10.11", "16.24");
+console.log(left.pair.game.id, right.pair.lcu.id);
+```
+
+`readEndpoints` 返回解压后的两份快照。省略选择器时取 `latest` 和 `pbe`。浏览器模块处理传输和来源一致性，比较语义以 [compare.py](../src/lol_game_data_snapshot/compare.py) 和下文为准。
+
+## 版本目录
+
+`GET /audio-data/v1/index.json` 返回 UTF-8 JSON。使用 `Cache-Control: no-cache` 和 `ETag` 重新验证。根字段如下。
+
+| 字段 | v1 约束 |
+|---|---|
+| `schemaVersion`、`revision` | 格式为整数 1。目录每次切换产生新修订号。对象身份以压缩摘要为准 |
+| `scope` | `{language, aliases}`，首个清单对尚未接纳时可为 `null`。语言形如 `zh_CN`。别名转小写、去重、排序，空数组表示全部英雄 |
+| `live` | 同一地区按数字补丁号严格升序排列，每个补丁最多一项。`latest` 取最后一项，即使它尚在分析 |
+| `pbe` | `null` 或一个当前预览项。始终以 `pbe` 选择。同号正式服和预览彼此独立 |
+| `gaps` | 未能核验的槽位。包含 `channel, platform, region, patch, side, reason, failures, checkedAt`。`side` 为 `game / lcu / both`。未能发现当前补丁时 `patch` 可为 `null` |
+
+### 每个已核验项
+
+- `pair` 包含 `channel`（`live` 或 `pbe`）、`platform`（`windows`）、`region`、`patch`、`game` 和 `lcu`。两侧各有 `id, build, sources`。ID 为 16 位大写十六进制字符串，前导零有效。`build` 为三段数字字符串，LCU 四段版本的末段补齐四位后并入第三段。两侧主次版本相同，修订可不同。`sources` 保存去重后的投放或归档记录及清单 URL，仅供追溯。
+- `verification` 固定为 `verified`。`discoveredAt, verifiedAt` 是 UTC 时间。`failures` 保留选择期间已知的失败候选。`stale: true` 表示刷新失败后仍指向上一次核验过的来源，应展示原核验时间。新对通过核验后，即使尚未完成分析也要切换来源并移除旧包地址。
+- `scope` 与目录一致。`rulesRevision` 表示事实提取与判定规则，当前为 1。完成分析尝试后记录 `dataRevision` 及 `generator.{version,commit}`。`commit` 标识生成器代码，源码状态不确定时为 `null`。
+- `coverage.status` 和清单核验独立。只有 `ready` 或 `partial` 带 `snapshot` 描述符。`coverage.catalog` 统计英雄、皮肤、炫彩和资料问题。`coverage.media` 统计 `archives, readArchives, entries, containers, sharedContainers, references, matchedReferences, complete, preload, unknown`。`coverage.issues` 为问题条数。无包时依状态可仅有 `status`，条目可附 `error` 或 `issues`。
+
+| 分析状态 | 读端处理 |
+|---|---|
+| `pending` | 可以打开两侧来源，等待分析。保留所选版本 |
+| `unavailable` | 该 GAME 未提供目标语言的英雄 WAD |
+| `failed` | 分析失败或未取得容器，显示原因，允许重试 |
+| `partial` | 可读取已知事实，标明缺口。未决部分不能认定为删除或无变化 |
+| `ready` | 所声明范围通过覆盖检查。单英雄试点的结论只适用于此试点 |
+
+历史候选使用固定提交的同区归档，当前投放使用 Riot patchline 及同区版本集。核验时检查 RMAN、请求 ID、文件类型、Windows 特征、实际构建。GAME 按已验证的最高数字构建选择，LCU 优先与 GAME 完整构建相同，其次选同补丁最高数字构建。同一构建存在多个 ID 时需要唯一的同区投放证据，无法消歧就登记缺口。`probe` 手填的地区只表示调用者提供的上下文。
+
+## 读取和校验快照
+
+1. 从同一目录修订选择两个已核验项。核对 `schemaVersion`、`rulesRevision`、平台和 `scope`。分别保留渠道、地区和两侧 ID，禁止用补丁号作为跨渠道缓存键。
+2. `snapshot` 含 `url, bytes, sha256, schemaVersion, rulesRevision`。只接受同源固定路径 `/audio-data/v1/snapshots/{sha256}/{language}.json.gz`。摘要为 64 位小写十六进制。`GET` 返回 `application/gzip`，无 `Content-Encoding`。缓存策略为 `public, max-age=31536000, immutable`。本地服务也支持 `HEAD` 和 `If-None-Match`。
+3. 按原始压缩字节检查长度和 SHA-256，解压一次，解析 UTF-8 JSON。核对包内格式、规则、完整 `pair`、`scope` 和 `coverage` 与该目录项一致。有目录时下载两个不同端点只需两次对象请求。
+4. 任一步失败就保留原会话。重新取得目录后也要按原来源核对，不能把旧收藏或进行中的读取自动切到另一对。比较缓存以有序的左右压缩摘要及规则修订为键。
+
+### 包内记录
+
+包顶层含 `schemaVersion, rulesRevision, pair, scope, coverage` 和以下五个数组。所有 64 位标识符均保留字符串形式。包中没有外部字典、二进制原件、运行时间或物理偏移。
+
+| 数组 | 内容与关联方式 |
+|---|---|
+| `champions` | 同版 LCU 的 `id, alias, name, defaultName`、称号和 `skins[].chromas[]`。名称可为空。保留可用的 `contentId` 和关联基础对象的 ID。关联对象须同时核对数字 ID 与内容 ID |
+| `archives` | 每个目标语言 WAD 的 `path, alias, entries`。条目签名为 `pathHash, length, storedLength, type, subchunks, duplicate, checksum`。哈希和非空校验值为 16 位大写十六进制。重复条目保留次数 |
+| `references` | 每条 BIN 声明保留 `championId, skinId, alias, skinNumber, bin, archive, language, category, role, declared, path, pathHash, match, eventCount, eventsSha256, unitSha256`。`skinId` 可指向皮肤或炫彩。无法确认的对象或路径留空 |
+| `containers` | 以 `archive, pathHash` 关联目录。记录 `kind`（`bnk / wpk / unknown`）、逻辑字节 `length, sha256` 和 `media`。可带 `version, bankId, eventCount, prefetch, issues`。碰到重复键保留每条记录，不能按键覆盖 |
+| `issues` | `code` 和相关的归档、声明、候选、对象或失败原因。即使有可用原件也应展示未覆盖范围 |
+
+- 有效语言取外层 WAD。按 BIN 声明在本包检查目标语言与 `en_US` 两种路径，逐条核对唯一命中。`match` 为 `local` 或 `en_US` 时才有可用路径。`unsupported, missing, duplicate, ambiguous, conflict` 均保留未决证据。安妮在 10.11 命中 `zh_CN`，在 16.24 命中 `en_US`，两份均为中文包。
+- `role` 为 `audio, events, other`。按 `archive, pathHash` 唯一匹配容器，同一容器可由多个角色或皮肤引用。`eventsSha256` 标识事件声明，`unitSha256` 还包含路径，用于识别同一 BIN 内的声明单元。
+- `media[]` 保留十进制字符串 `id`、字节数 `length`、原件 `sha256` 和 `state`，可带 `declaredLength`。`complete` 表示 RIFF 声明与记录边界吻合。`preload` 需要 BNK 短段和同单元事件预读证据。其余 `unknown`，读不到原件时摘要可为 `null`。同号记录不合并。完整性无法证明可解码、声优身份或听感变化。
+- `--alias` 会从同版默认及本地化名单筛选同名详情，再核实共享关系。两个名单都异名的关联对象可能不在这个小范围内。完整资料核对使用 `--all-champions`。
+
+## 比较规则
+
+- 端点报告的 `status` 为 `changed, unchanged, unknown`。目录签名、资料、路径、事件和原件都可产生变化。`catalog` 和 `archives` 单列前后差集。`issues` 和 `unresolved` 分左右保留，已知变化与未决范围可以同时存在。
+- 使用目录选择端点时，CLI 会在 `stale.left` 或 `stale.right` 中给出已过期端点上次成功核验的 UTC 时间。独立包不携带刷新状态，读端须从目录项取得。`--summary` 只保留来源、比较状态、统计以及适用的过期时间和区间缺口。`--output` 仍写出明细。
+- `summary.originals` 每个物理媒体记录计一次。`left, right, shared` 中 `records` 按次数、`unique` 按 `(sha256, length)`、`uniqueIds` 按 ID 集合统计。`shared.records` 按相同原件在两边的较少次数累计。仅在 `status: complete` 给出 `added, removed`。`partial` 或 `unknown` 时这两项为 `null`。
+- `groups` 只列有变化或未决的 `(championId, skinId, role)`。组内同一容器只取一次，先抵消 `(id, sha256, length)` 相同的完整记录。余项按内容计算增删，按相同 ID 标记 `sameIdChanged`，按相同内容标记 `renumbered`。两个维度可以重叠。`paths, events, bindings, fragments` 单列路径、事件、关联与片段变化。
+- `summary.byOwner` 跨组累计。16.24 安妮样本含同版关联对象 `Jade_Annie`。其 31 个皮肤和 51 个炫彩共享 48 条记录，因此从 10.11 比较到 16.24 时，按归属统计的新增为 3,936 次，物理新增为 48 条。
+- `timeline` 仅比较正式服同区递增的相邻可读采样，`gaps` 列出区间内已登记的缺口。未采集的补丁和热修没有可推断的变化日期。A→B→A 端点可一致，时间线仍有两次变化。
+
+## 维护格式与回退
+
+`export` 仅导出正式服单个补丁到空目录。`pack` 根据以下结构重建独立包。文件用 UTF-8、LF、紧凑 JSON、对象键排序，JSONL 每行一条。数组按对象 ID、路径、角色和媒体事实排序，保留重复项。压缩使用 gzip 级别 9、空文件名和 `mtime=0`。
+
+```text
+.gitattributes
+snapshot.json
+catalog/champions.jsonl
+audio/{language}/archives.jsonl
+audio/{language}/issues.jsonl
+audio/{language}/champions/{id}/references.jsonl
+audio/{language}/champions/{id}/containers.jsonl
+audio/{language}/champions/{id}/media.jsonl
+```
+
+`snapshot.json` 保存五个数组以外的顶层字段。`{id}` 按外层 WAD 的基础英雄分区，未识别时用 `unknown`。实际归属看引用。容器和媒体行按 `(archive, pathHash, occurrence)` 关联，`occurrence` 从 0 开始。固定路径可用于独立数据分支，未来如写入 Git，先形成正式服数据提交，再在提交外登记代码、清单对、修订与数据 SHA 的映射。更正追加修订，PBE 不进入此历史。
+
+本地库先写入对象并回读，再加锁核对目录仍是任务开始时的版本，最后原子替换目录。迟到任务须重新读取后重试。正式服条目保存在 `history/{region}/{patch}/{dataRevision}.json`。`rollback --root DIR` 会核验 `previous-index.json` 及引用的包，再恢复目录。`serve` 只公开当前目录及其引用，上一份目录引用的对象有最长 900 秒的过渡期。未引用的文件不会自动清除，不能将整个运行目录作为公共站点发布。
+
+`cache/` 可重建。清单、LCU 资料、基础 BIN、目录和容器分开核对，只有算法和分片身份等证据充分才跳过读取。证据不足时重新取逻辑字节，按内容摘要复用符合规则的结果。改变二进制解析、归属或完整性语义需递增 `rulesRevision` 并复核真实样本。不兼容的格式变化需更新 `schemaVersion` 和路由版本。
