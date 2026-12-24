@@ -90,7 +90,15 @@ uv run --locked ruff format --check
 uv run --locked pytest -q
 ```
 
-[工作流](.github/workflows/update.yml)为手动只读校验。仓内命令不会推送 Git、回填所有历史或部署云端资源。
+### GitHub Actions 分批回填
+
+[手动入口](.github/workflows/update.yml)默认运行只读校验。选择 `discover` 可分批核验正式服清单对，选择 `backfill` 采集 NA1 Windows 全英雄中文语音历史。运行时指定包含新版工作流的分支，`first` 和 `last` 都包含在内。以下示例仅处理一个补丁，写入远端 `data` 和 `state` 分支。
+
+```sh
+gh workflow run update.yml --ref feat/audio-history-backfill -f task=backfill -f first=16.24 -f last=16.24 -f batch=1
+```
+
+`batch` 控制单次运行最多处理多少个补丁，`chain=true` 允许后续运行接力。进度见 `state` 分支的 `progress.json`，按版本取数据提交用 `revisions.json`，相邻比较见 `timeline.json`。断点恢复、未决项和离线回读见[运行说明](docs/actions-history.md)。本地 CLI 不推送 Git。
 
 ## 旧版大厅数据
 

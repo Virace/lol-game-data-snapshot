@@ -139,7 +139,7 @@ audio/{language}/champions/{id}/containers.jsonl
 audio/{language}/champions/{id}/media.jsonl
 ```
 
-`snapshot.json` 保存五个数组以外的顶层字段。`{id}` 按外层 WAD 的基础英雄分区，未识别时用 `unknown`。实际归属看引用。容器和媒体行按 `(archive, pathHash, occurrence)` 关联，`occurrence` 从 0 开始。固定路径可用于独立数据分支，未来如写入 Git，先形成正式服数据提交，再在提交外登记代码、清单对、修订与数据 SHA 的映射。更正追加修订，PBE 不进入此历史。
+`snapshot.json` 保存五个数组以外的顶层字段。`{id}` 按外层 WAD 的基础英雄分区，未识别时用 `unknown`。实际归属看引用。容器和媒体行按 `(archive, pathHash, occurrence)` 关联，`occurrence` 从 0 开始。[Actions 回填](actions-history.md)先生成 `data` 提交，在 `state` 分支登记代码、清单对、修订与数据 SHA 的映射，原子推送两个分支。更正追加修订，PBE 不进入此历史。
 
 本地库先写入对象并回读，再加锁核对目录仍是任务开始时的版本。迟到任务须重新读取后重试。正式服条目保存在 `history/{region}/{patch}/{dataRevision}.json`。`rollback --root DIR` 会核验 `previous-index.json` 及引用的包，再恢复目录。保存和回滚在同一写锁内先后原子替换 `index.json` 和有变化的 `versions.json`。两次写入之间发生中断时，以完整目录为准，运行 `versions` 补建。
 
