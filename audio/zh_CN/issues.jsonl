@@ -1,3 +1,8 @@
+{"alias":"Lux","archive":"DATA/FINAL/Champions/Lux.zh_CN.wad.client","bin":"data/characters/lux/skins/skin10.bin","code":"missing-voice-declaration","skinNumber":10}
+{"alias":"Lux","archive":"DATA/FINAL/Champions/Lux.zh_CN.wad.client","bin":"data/characters/lux/skins/skin11.bin","code":"missing-voice-declaration","skinNumber":11}
+{"alias":"Lux","archive":"DATA/FINAL/Champions/Lux.zh_CN.wad.client","bin":"data/characters/lux/skins/skin12.bin","code":"missing-voice-declaration","skinNumber":12}
+{"alias":"Lux","archive":"DATA/FINAL/Champions/Lux.zh_CN.wad.client","bin":"data/characters/lux/skins/skin13.bin","code":"missing-voice-declaration","skinNumber":13}
+{"alias":"Lux","archive":"DATA/FINAL/Champions/Lux.zh_CN.wad.client","bin":"data/characters/lux/skins/skin9.bin","code":"missing-voice-declaration","skinNumber":9}
 {"alias":"SG_ChoGath","archive":"DATA/FINAL/Champions/SG_ChoGath.zh_CN.wad.client","bin":"data/characters/sg_chogath/skins/skin0.bin","code":"unreadable-bin","reason":"FormatError","skinNumber":0}
 {"alias":"SG_ChoGath","archive":"DATA/FINAL/Champions/SG_ChoGath.zh_CN.wad.client","code":"unknown-champion"}
 {"alias":"SG_KhaZix","archive":"DATA/FINAL/Champions/SG_KhaZix.zh_CN.wad.client","bin":"data/characters/sg_khazix/skins/skin0.bin","code":"unreadable-bin","reason":"FormatError","skinNumber":0}
