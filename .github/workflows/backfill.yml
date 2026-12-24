@@ -47,8 +47,8 @@ jobs:
         if: inputs.task != 'pbe' && inputs.task != 'discover'
         with:
           path: ${{ runner.temp }}/history-facts
-          key: audio-facts-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: audio-facts-v1-
+          key: audio-facts-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: audio-facts-v2-
       - name: Verify, scan, publish and reclaim scratch space
         id: collect
         env:
@@ -67,4 +67,4 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/history-facts
-          key: audio-facts-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          key: audio-facts-v2-${{ github.run_id }}-${{ github.run_attempt }}

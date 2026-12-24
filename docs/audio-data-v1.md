@@ -29,7 +29,7 @@
 | 补丁 | GAME ID 和构建 | LCU ID 和构建 | 压缩字节 | 完整记录 / 独立内容 |
 |---|---|---|---:|---:|
 | 10.11 | `0B0F3C271A92C902` · 10.11.3233164 | `B7BB62282C6C68D2` · 10.11.3222991 | 4,882 | 48 / 47 |
-| 16.24 | `71598DE0893FA296` · 16.24.8469498 | `02E01938AE89B069` · 16.24.8485056 | 10,431 | 48 / 48 |
+| 16.24 | `71598DE0893FA296` · 16.24.8469498 | `02E01938AE89B069` · 16.24.8485056 | 10,436 | 48 / 48 |
 
 本机端可从仓库根目录用 `uv run --locked python` 执行以下代码。`Library` 参数指向含 `site/` 的父目录。打开新会话前保留两侧 ID、构建、渠道和语言，全部校验成功再替换原会话。
 
@@ -77,7 +77,7 @@ console.log(left.pair.game.id, right.pair.lcu.id);
 
 - `pair` 包含 `channel`（`live` 或 `pbe`）、`platform`（`windows`）、`region`、`patch`、`game` 和 `lcu`。两侧各有 `id, build, sources`。ID 为 16 位大写十六进制字符串，前导零有效。`build` 为三段数字字符串，LCU 四段版本的末段补齐四位后并入第三段。两侧主次版本相同，修订可不同。`sources` 保存去重后的投放或归档记录及清单 URL，仅供追溯。
 - `verification` 固定为 `verified`。`discoveredAt, verifiedAt` 是 UTC 时间。`failures` 保留选择期间已知的失败候选。`stale: true` 表示刷新失败后仍指向上一次核验过的来源，应展示原核验时间。新对通过核验后，即使尚未完成分析也要切换来源并移除旧包地址。
-- `scope` 与目录一致。`rulesRevision` 表示事实提取与判定规则，当前为 1。完成分析尝试后记录 `dataRevision` 及 `generator.{version,commit}`。`commit` 标识生成器代码，源码状态不确定时为 `null`。
+- `scope` 与目录一致。`rulesRevision` 表示事实提取与判定规则，当前为 2。规则 1 的旧包仍可读取和重建，仅允许比较规则相同的两端。切换规则后需重新生成目标范围，旧断点与分析缓存自动失效。完成分析尝试后记录 `dataRevision` 及 `generator.{version,commit}`。`commit` 标识生成器代码，源码状态不确定时为 `null`。
 - `coverage.status` 和清单核验独立。只有 `ready` 或 `partial` 带 `snapshot` 描述符。`coverage.catalog` 统计英雄、皮肤、炫彩和资料问题。`coverage.media` 统计 `archives, readArchives, entries, containers, sharedContainers, references, matchedReferences, complete, preload, unknown`。`coverage.issues` 为问题条数。无包时依状态可仅有 `status`，条目可附 `error` 或 `issues`。
 
 | 分析状态 | 读端处理 |
@@ -109,6 +109,7 @@ console.log(left.pair.game.id, right.pair.lcu.id);
 | `containers` | 以 `archive, pathHash` 关联目录。记录 `kind`（`bnk / wpk / unknown`）、逻辑字节 `length, sha256` 和 `media`。可带 `version, bankId, eventCount, prefetch, issues`。碰到重复键保留每条记录，不能按键覆盖 |
 | `issues` | `code` 和相关的归档、声明、候选、对象或失败原因。即使有可用原件也应展示未覆盖范围 |
 
+- 规则 2 将同版 LCU `questSkinInfo.tiers` 中具有独立 ID 的形态放入 `skins`，用 `questParentId` 标识外层皮肤。与外层 ID 相同的首个形态只计一次。例如 16.24 萨勒芬妮的 147002、147003 都来自 147001。仅凭关联英雄存在同号炫彩，不能给缺少自身资料的 BIN 补配皮肤。
 - 有效语言取外层 WAD。按 BIN 声明在本包检查目标语言与 `en_US` 两种路径，逐条核对唯一命中。`match` 为 `local` 或 `en_US` 时才有可用路径。`unsupported, missing, duplicate, ambiguous, conflict` 均保留未决证据。安妮在 10.11 命中 `zh_CN`，在 16.24 命中 `en_US`，两份均为中文包。
 - `role` 为 `audio, events, other`。按 `archive, pathHash` 唯一匹配容器，同一容器可由多个角色或皮肤引用。`eventsSha256` 标识事件声明，`unitSha256` 还包含路径，用于识别同一 BIN 内的声明单元。
 - `media[]` 保留十进制字符串 `id`、字节数 `length`、原件 `sha256` 和 `state`，可带 `declaredLength`。`complete` 表示 RIFF 声明与记录边界吻合。`preload` 需要 BNK 短段和同单元事件预读证据。其余 `unknown`，读不到原件时摘要可为 `null`。同号记录不合并。完整性无法证明可解码、声优身份或听感变化。

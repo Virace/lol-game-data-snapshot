@@ -84,8 +84,26 @@ def _select_ids(summaries: Iterable[dict[int, dict]], aliases: set[str] | None) 
 
 def _compatible(default: dict, local: dict) -> bool:
     return all(
-        default[k] == local[k] for k in ("id", "alias", *_IDENTITY) if k in default and k in local
+        default[k] == local[k]
+        for k in ("id", "alias", "questParentId", *_IDENTITY)
+        if k in default and k in local
     )
+
+
+def _quest_forms(skins: dict[int, dict], path: str, issues: list[dict]) -> None:
+    """任务皮肤的其他形态有独立的皮肤 ID 和 BIN，首个形态通常重复外层 ID。"""
+    forms = []
+    for parent, skin in skins.items():
+        quest = skin.get("questSkinInfo")
+        if not isinstance(quest, dict) or not quest.get("tiers"):
+            continue
+        if not isinstance(quest["tiers"], list):
+            issues.append({"code": "catalog-invalid-list", "path": f"{path}/{parent}/tiers"})
+            continue
+        for key, tier in _by_id(quest["tiers"], f"{path}/{parent}/tiers", issues).items():
+            if key != parent and key not in skins:
+                forms.append({**tier, "questParentId": parent})
+    skins.update(_by_id(forms, path, issues))
 
 
 def _read_champion(wads: list[WAD], path: str, summary: dict) -> tuple[dict, dict | None]:
@@ -127,6 +145,8 @@ def _merge(default: dict, local: dict, kind: str, issues: list[dict]) -> dict:
     elif kind == "skin":
         if "isBase" in base:
             record["isBase"] = base["isBase"]
+        if "questParentId" in base:
+            record["questParentId"] = base["questParentId"]
         child, field = "chroma", "chromas"
     else:
         return record
@@ -137,7 +157,10 @@ def _merge(default: dict, local: dict, kind: str, issues: list[dict]) -> dict:
         if not isinstance(rows, list):
             issues.append({"code": "catalog-invalid-list", "path": path})
             return {}
-        return _by_id(rows, path, issues)
+        result = _by_id(rows, path, issues)
+        if child == "skin":
+            _quest_forms(result, path, issues)
+        return result
 
     first = children(default, "default")
     second = children(local, "localized")

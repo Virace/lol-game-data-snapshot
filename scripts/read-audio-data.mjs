@@ -79,7 +79,8 @@ export async function readSnapshot(entry, origin = location.origin) {
   const obj = entry.snapshot;
   check(obj && ["ready", "partial"].includes(entry.coverage.status),
     "Analysis: " + entry.coverage.status);
-  check(obj.schemaVersion === 1 && obj.rulesRevision === 1 && entry.rulesRevision === 1,
+  check(obj.schemaVersion === 1 && [1, 2].includes(obj.rulesRevision) &&
+    obj.rulesRevision === entry.rulesRevision,
     "Unsupported snapshot");
   const language = entry.scope.language;
   check(/^[a-z]{2}_[A-Z]{2}$/.test(language) && /^[a-f0-9]{64}$/.test(obj.sha256), "Bad address");
@@ -104,6 +105,7 @@ export async function readEndpoints(index, left = "latest", right = "pbe", origi
   const endpoints = [select(index, left), select(index, right)];
   check(same(endpoints[0].scope, endpoints[1].scope) && same(endpoints[0].scope, index.scope),
     "Different scopes");
+  check(endpoints[0].rulesRevision === endpoints[1].rulesRevision, "Different rules");
   return Promise.all(endpoints.map(e => readSnapshot(e, origin)));
 }
 

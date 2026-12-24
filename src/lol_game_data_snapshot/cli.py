@@ -210,7 +210,7 @@ def _run(args: argparse.Namespace) -> int:
         snapshot = read_records(args.directory)
         data = pack(snapshot)
         write_atomic(args.output, data)
-        _emit(descriptor(data, snapshot["scope"]["language"]))
+        _emit(descriptor(data, snapshot["scope"]["language"], snapshot["rulesRevision"]))
         return 0
 
     lib = Library(args.root)

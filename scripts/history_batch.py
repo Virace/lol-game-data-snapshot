@@ -142,8 +142,11 @@ def publish_snapshot(
     row["issues"] = dict(problems)
     row["bytes"] = entry["snapshot"]["bytes"]
     row["jsonlBytes"] = sum(f.stat().st_size for f in folder.rglob("*") if f.is_file())
+    # 已读到真实字节的非皮肤 BIN 等格式问题持续保留，重传相同文件无法补齐。
     row["retry"] = any(
-        code.startswith("unreadable-") or code == "catalog-read-failed" for code in problems
+        (issue["code"].startswith("unreadable-") or issue["code"] == "catalog-read-failed")
+        and issue.get("reason") not in {"FormatError", "KeyError"}
+        for issue in snapshot["issues"]
     )
     LOGGER.info("coverage %s", entry["coverage"])
     LOGGER.info("issues %s", problems)
@@ -236,7 +239,7 @@ def process(
             row.update(reason=entry.get("error", "no readable containers"), retry=True)
         elif row["status"] == "pending":
             row["attempts"] = 0
-    if checkpoint_dir.exists() and not row["retry"]:
+    if checkpoint_dir.exists() and (not row["retry"] or row["attempts"] >= MAX_ATTEMPTS):
         shutil.rmtree(checkpoint_dir)
     rows[patch] = row
     row["seconds"] = round(time.monotonic() - started, 1)

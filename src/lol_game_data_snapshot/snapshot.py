@@ -161,7 +161,11 @@ def _check_media(containers: list[dict], directory: Counter) -> None:
 
 def validate_snapshot(snapshot: dict) -> None:
     """验证身份、范围、多重集、引用和统计，不据目录或原件摘要推断试听结果。"""
-    if snapshot["schemaVersion"] != SCHEMA_VERSION or snapshot["rulesRevision"] != RULES_REVISION:
+    if (
+        snapshot["schemaVersion"] != SCHEMA_VERSION
+        or type(snapshot["rulesRevision"]) is not int
+        or snapshot["rulesRevision"] not in (1, RULES_REVISION)
+    ):
         raise ValueError("unsupported schema or rules revision")
     validate_pair(snapshot["pair"])
     scope = snapshot["scope"]
@@ -223,26 +227,30 @@ def pack(snapshot: dict) -> bytes:
     return compress(encode(canonical(snapshot)) + b"\n")
 
 
-def descriptor(data: bytes, language: str) -> dict:
+def descriptor(data: bytes, language: str, rules_revision: int = RULES_REVISION) -> dict:
     digest = sha256(data).hexdigest()
     return {
         "url": f"/audio-data/v1/snapshots/{digest}/{language}.json.gz",
         "bytes": len(data),
         "sha256": digest,
         "schemaVersion": SCHEMA_VERSION,
-        "rulesRevision": RULES_REVISION,
+        "rulesRevision": rules_revision,
     }
 
 
 def unpack(data: bytes, entry: dict | None = None) -> dict:
     """先核对地址、压缩长度和摘要，再解压一次，最后核对目录与包内来源。"""
-    if entry is not None and entry["snapshot"] != descriptor(data, entry["scope"]["language"]):
+    if entry is not None and entry["snapshot"] != descriptor(
+        data, entry["scope"]["language"], entry["rulesRevision"]
+    ):
         raise ValueError("compressed snapshot descriptor mismatch")
     try:
         snapshot = json.loads(gzip.decompress(data))
         validate_snapshot(snapshot)
     except (OSError, EOFError, zlib.error, KeyError, TypeError, AttributeError) as exc:
         raise ValueError("invalid snapshot") from exc
-    if entry is not None and any(snapshot[k] != entry[k] for k in ("pair", "scope", "coverage")):
+    if entry is not None and any(
+        snapshot[k] != entry[k] for k in ("pair", "scope", "coverage", "rulesRevision")
+    ):
         raise ValueError("snapshot does not belong to this index entry")
     return snapshot

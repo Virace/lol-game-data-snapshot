@@ -14,7 +14,7 @@ from typing import Any
 
 SCHEMA_VERSION = 1
 # 改变归属、容器解析或完整性判据时必须递增，不能沿用旧结论。
-RULES_REVISION = 1
+RULES_REVISION = 2
 
 
 def encode(value: Any) -> bytes:
