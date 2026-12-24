@@ -262,6 +262,7 @@
 {"archive":"DATA/FINAL/Champions/Kayn.zh_CN.wad.client","id":"951739762","length":14605,"occurrence":0,"pathHash":"B5F1D2A2A6B33BD2","sha256":"61592d0c585d4c7d1cc0aede2ff0a164d0ab88f6e6af1d442de5a95e284302fa","state":"complete"}
 {"archive":"DATA/FINAL/Champions/Kayn.zh_CN.wad.client","id":"952104469","length":17766,"occurrence":0,"pathHash":"B5F1D2A2A6B33BD2","sha256":"2402e229c1f40190610d3390d879656cce93630a1bf760682cbc007a5f26a7df","state":"complete"}
 {"archive":"DATA/FINAL/Champions/Kayn.zh_CN.wad.client","id":"964341337","length":12957,"occurrence":0,"pathHash":"B5F1D2A2A6B33BD2","sha256":"db6d2021d2acd18dcf1db113755c59174af70fde5a1fa81f9e69d7864dce19df","state":"complete"}
+{"archive":"DATA/FINAL/Champions/Kayn.zh_CN.wad.client","id":"977935541","length":36435,"occurrence":0,"pathHash":"B5F1D2A2A6B33BD2","sha256":"3a7998ce5b5b3bba179076f058398e714ae2ac9aae43036ff141150f03c45d22","state":"complete"}
 {"archive":"DATA/FINAL/Champions/Kayn.zh_CN.wad.client","id":"978188022","length":33328,"occurrence":0,"pathHash":"B5F1D2A2A6B33BD2","sha256":"bfc4ba6d7e9dd7a530123f98f9aa9f6b6360afd864f95c4abeb3105b6018ee61","state":"complete"}
 {"archive":"DATA/FINAL/Champions/Kayn.zh_CN.wad.client","id":"993238669","length":28452,"occurrence":0,"pathHash":"B5F1D2A2A6B33BD2","sha256":"8959d78f39b8578a28fd349ab456e7fbe7ccd0de0b57de10ff9f41a3a2769328","state":"complete"}
 {"archive":"DATA/FINAL/Champions/Kayn.zh_CN.wad.client","id":"996552446","length":8385,"occurrence":0,"pathHash":"B5F1D2A2A6B33BD2","sha256":"6b04829d9557559b0618c1c2f19b483024906112722aacf1d0e7be06e05090ac","state":"complete"}
@@ -856,4 +857,3 @@
 {"archive":"DATA/FINAL/Champions/Kayn.zh_CN.wad.client","id":"2144804658","length":11490,"occurrence":0,"pathHash":"C191CB6E7031F09D","sha256":"0d2d83554a23a879ddf0d95eb1a10a5a6ae373b315d88b88f3b8f1b0b391b74b","state":"complete"}
 {"archive":"DATA/FINAL/Champions/Kayn.zh_CN.wad.client","id":"2146687462","length":69418,"occurrence":0,"pathHash":"C191CB6E7031F09D","sha256":"849d66ff3ca5e4bce049a497831eca1716017d3bcdd2426129caace31fba6b53","state":"complete"}
 {"archive":"DATA/FINAL/Champions/Kayn.zh_CN.wad.client","id":"2147375447","length":28817,"occurrence":0,"pathHash":"C191CB6E7031F09D","sha256":"bd6ffd69c589c46585c893c7bc3862b13cd0493bd4b6ac2657c2cbcb4cc39645","state":"complete"}
-{"archive":"DATA/FINAL/Champions/Kayn.zh_CN.wad.client","id":"977935541","length":36435,"occurrence":0,"pathHash":"D2F5F00E8725CD01","sha256":"3a7998ce5b5b3bba179076f058398e714ae2ac9aae43036ff141150f03c45d22","state":"complete"}
