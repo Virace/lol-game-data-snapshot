@@ -2362,6 +2362,21 @@
       "bytes": 4144598,
       "jsonlBytes": 34126037,
       "seconds": 421.0
+    },
+    "14.20": {
+      "status": "running",
+      "attempts": 0,
+      "source": [
+        "6f3882ccb145a6ac5fafee2dd53d241276ff95e4",
+        1,
+        2
+      ],
+      "run": "51592944095",
+      "started": "2026-12-24T13:56:30.793202Z",
+      "archives": [
+        32,
+        178
+      ]
     }
   },
   "dataHead": "bb9c532eeb98e148c05912669149ed19430c7810",
@@ -2525,6 +2540,7 @@
   ],
   "summary": {
     "partial": 106,
-    "unseen": 50
+    "running": 1,
+    "unseen": 49
   }
 }
