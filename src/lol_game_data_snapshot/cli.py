@@ -62,14 +62,19 @@ def build_parser() -> argparse.ArgumentParser:
     update.add_argument("--language", default="zh_CN")
     update.add_argument("--game-dir", type=Path, help="client root containing DATA/FINAL/Champions")
     mode = update.add_mutually_exclusive_group()
-    mode.add_argument("--pairs-only", action="store_true", help="only verify manifests")
+    mode.add_argument(
+        "--pairs-only",
+        action="store_true",
+        help="verify pairs and update versions.json without audio analysis",
+    )
     mode.add_argument(
         "--rebuild",
         action="store_true",
         help="rebuild even a ready snapshot, using verified caches",
     )
 
-    verify = command("verify", "Verify the index and its packages, or one gzip package")
+    command("versions", "Rebuild versions.json offline from the existing verified index")
+    verify = command("verify", "Verify the index, version list and packages, or one gzip package")
     verify.add_argument("package", type=Path, nargs="?")
     verify.add_argument("--sha256", help="expected compressed digest for a single package")
     compare = command("compare", "Compare two patches, latest, pbe or local .json.gz files")
@@ -211,7 +216,9 @@ def _run(args: argparse.Namespace) -> int:
     lib = Library(args.root)
     if args.command in ("list", "probe", "refresh"):
         return _collect(args, lib)
-    if args.command in ("compare", "timeline"):
+    if args.command == "versions":
+        _emit(lib.rebuild_versions())
+    elif args.command in ("compare", "timeline"):
         _compare(args, lib)
     elif args.command == "verify" and args.package:
         snapshot = _package(args.package, args.sha256)
@@ -240,6 +247,7 @@ def _run(args: argparse.Namespace) -> int:
         if not lib.path.is_file():
             raise ValueError("no index to serve")
         with open_server(lib, args.port) as server:
+            LOGGER.info("http://127.0.0.1:%d/audio-data/v1/versions.json", server.server_port)
             LOGGER.info("http://127.0.0.1:%d/audio-data/v1/index.json", server.server_port)
             try:
                 server.serve_forever()

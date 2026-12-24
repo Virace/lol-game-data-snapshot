@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from time import time
 from urllib.parse import urlsplit
 
-from .library import PREFIX, Library, entries, validate_index
+from .library import PREFIX, Library, entries, validate_index, versions_for
 from .storage import encode
 
 
@@ -40,8 +40,9 @@ def open_server(library: Library, port: int) -> ThreadingHTTPServer:
             path = urlsplit(self.path).path
             try:
                 index = library.read()
-                if path == PREFIX + "index.json" and index["revision"]:
-                    payload = encode(index) + b"\n"
+                if index["revision"] and path in (PREFIX + "index.json", PREFIX + "versions.json"):
+                    document = index if path == PREFIX + "index.json" else versions_for(index)
+                    payload = encode(document) + b"\n"
                     mime = "application/json; charset=utf-8"
                     policy = "no-cache"
                 else:

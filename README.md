@@ -1,6 +1,6 @@
 # lol-game-data-snapshot
 
-从英雄联盟 Windows 清单生成按补丁查询的英雄语音历史。正式服使用同一地区的 LCU 和 GAME 清单对，PBE 只保留当前入口。LCU 提供当时的英雄、皮肤和炫彩资料，GAME 提供 BIN 引用、语音容器和 WEM 原件摘要。默认语言为 `zh_CN`。
+从英雄联盟 Windows 清单生成工作台选版表和按补丁查询的英雄语音历史。正式服使用同一地区的 LCU 和 GAME 清单对，PBE 只保留当前入口。LCU 提供当时的英雄、皮肤和炫彩资料，GAME 提供 BIN 引用、语音容器和 WEM 原件摘要。默认语言为 `zh_CN`。
 
 **直接试用**　仓内的[安妮样本](examples/annie/site/audio-data/v1/index.json)包含 10.11 和 16.24 两份正式服快照。取得这两个压缩包后可以离线比较。包里没有音频、图片、客户端文件或可供试听的音轨。
 
@@ -24,6 +24,21 @@ uv run --locked lol-game-data-snapshot compare 10.11 16.24 --root examples/annie
 
 运行数据默认保存在忽略跟踪的 `.audio-history/`。各子命令接受 `--help`。相同 `--root` 使用相同语言、英雄范围和正式服地区。样本目录供只读使用。
 
+### 只生成选版表
+
+工作台选版只需 [`versions.json`](examples/annie/site/audio-data/v1/versions.json)。下面两次刷新共用一个独立目录，仅核验清单对及构建，不扫描英雄语音。
+
+```sh
+uv run --locked lol-game-data-snapshot refresh --root .audio-history/pairs --pairs-only --patch 10.11 --patch 16.24
+uv run --locked lol-game-data-snapshot refresh --root .audio-history/pairs --pairs-only --current pbe
+```
+
+每次保存目录都会同步生成 `<root>/site/audio-data/v1/versions.json`。每项只有 `patch`、`gameId`、`lcuId`，缺失和过期的清单对不入表。尚无快照时，完整索引中的语音状态为 `pending`。详见[选版表契约](docs/audio-data-v1.md#工作台选版表)。
+
+已有完整索引时，运行 `uv run --locked lol-game-data-snapshot versions --root .audio-history` 即可离线补建并打印该库的选版表。将 `--root` 换成已有库的路径即可，命令不重新核验远端、不读取语音包。
+
+### 生成语音快照
+
 ```sh
 uv run --locked lol-game-data-snapshot list --patch 10.11 --patch 16.24
 uv run --locked lol-game-data-snapshot refresh --patch 10.11 --patch 16.24 --alias Annie
@@ -33,7 +48,7 @@ uv run --locked lol-game-data-snapshot timeline --summary
 ```
 
 - `list` 只读取[固定归档](https://github.com/Morilli/riot-manifests/tree/6f3882ccb145a6ac5fafee2dd53d241276ff95e4/LoL/NA1/windows)的候选记录。省略 `--patch` 可列出所有候选，不下载 RMAN。
-- `refresh` 只处理显式指定的补丁或 `--current live`、`--current pbe` 中的一个。正式服默认 NA1，可指定 `--region`。重复传入 `--patch` 组成一批，逐个保存核验结果。`--pairs-only` 只核验清单，尚无快照时标为 `pending`。它也会固定范围，准备稍后分析安妮时应同时传 `--alias Annie`，省略别名表示全部英雄。
+- `refresh` 只处理显式指定的补丁或 `--current live`、`--current pbe` 中的一个。正式服默认 NA1，可指定 `--region`。重复传入 `--patch` 组成一批，逐个保存核验结果。`--pairs-only` 也会固定范围，准备稍后分析安妮时应同时传 `--alias Annie`，省略别名表示全部英雄。
 - 重复传入 `--alias` 选择多个英雄。`--all-champions` 会读取整个补丁的目标语言，可能传输数 GiB。请给全量任务单独指定 `--root`。`--language` 默认 `zh_CN`，其他语言的覆盖以当版清单为准。
 - 再次运行同一批次会复核来源、跳过完好的就绪包并重试未决项。`--rebuild` 强制重新组装快照，仍会复用有依据的缓存。`--cache` 可单独指定缓存位置，`--workers` 默认 6。
 - `latest` 始终指向此目录里补丁号最大的正式服清单对。它没有快照时会提示状态。`timeline` 只比较目录中相邻的正式服采样，另列已知缺口，无法推断未采集的热修。
@@ -59,7 +74,7 @@ uv run --locked lol-game-data-snapshot refresh --patch 16.24 --alias Annie --gam
 uv run --locked lol-game-data-snapshot serve --root examples/annie
 ```
 
-从另一个终端运行 `node scripts/read-audio-data.mjs http://127.0.0.1:8765 10.11 16.24` 可用 Node 24 及以上版本验证两端读取。浏览器可将 [ES 模块](scripts/read-audio-data.mjs)接入同源页面。接口、状态、缓存键和文本归档见[语音历史数据契约 v1](docs/audio-data-v1.md)。
+打开 [本地选版表](http://127.0.0.1:8765/audio-data/v1/versions.json) 即可查看两个正式服补丁。要验证语音快照读取，可在另一个终端用 Node 24 及以上版本运行 `node scripts/read-audio-data.mjs http://127.0.0.1:8765 10.11 16.24`。浏览器可将 [ES 模块](scripts/read-audio-data.mjs)接入同源页面。接口、状态、缓存键和文本归档见[语音历史数据契约 v1](docs/audio-data-v1.md)。
 
 ```sh
 uv run --locked lol-game-data-snapshot export 16.24 .audio-history/text/16.24 --root examples/annie

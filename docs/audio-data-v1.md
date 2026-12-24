@@ -1,6 +1,26 @@
 # 语音历史数据契约 v1
 
-本机后端和浏览器共用一个版本目录和同一组压缩包。先核对目录中的完整清单对，再读取所选两端。比较已有的两个包无需访问 Riot、GitHub、缓存或其他补丁。试听和音频导出仍需按当时的 GAME 来源取得媒体。
+工作台选版只需一份 `versions.json`。语音历史比较另用完整的 `index.json` 和所选两端的压缩包。比较已有的两个包无需访问 Riot、GitHub、缓存或其他补丁。试听和音频导出仍需按当时的 GAME 来源取得媒体。
+
+## 工作台选版表
+
+`GET /audio-data/v1/versions.json` 返回 UTF-8 JSON。使用 `Cache-Control: no-cache` 和 `ETag` 重新验证，支持 `HEAD` 和 `If-None-Match`。[正式服样本](../examples/annie/site/audio-data/v1/versions.json)展开如下。
+
+```json
+{
+  "live": [
+    {"patch": "10.11", "gameId": "0B0F3C271A92C902", "lcuId": "B7BB62282C6C68D2"},
+    {"patch": "16.24", "gameId": "71598DE0893FA296", "lcuId": "02E01938AE89B069"}
+  ],
+  "pbe": null
+}
+```
+
+- `live` 按数字主次版本升序，每个正式服补丁最多一项。`pbe` 为同样结构的单个当前预览项，没有有效预览时为 `null`。两个渠道允许同号。
+- 每项的三个字段均为字符串。`patch` 用于展示，两个 ID 各为 16 位大写十六进制，保留前导零。工作台将 `gameId` 和 `lcuId` 填入手动双清单入口，按原流程检测并打开，实际身份与可用配音以检测结果为准。
+- 仅列核验通过且未标记 `stale` 的完整清单对。缺口和过期证据留在 `index.json`。语音分析状态不影响选版，`--pairs-only` 得到的 `pending` 项也可选。版本表不表示某种配音可用或已有比较结果。
+
+用 [`refresh --pairs-only`](../README.md#只生成选版表) 即可生成。已有库可用 `versions --root DIR` 从完整目录离线重建，无需快照或缓存，也不会修改目录修订和回滚点。`verify` 兼容没有选版表的旧库，文件存在时检查它与完整目录是否一致。
 
 ## 最小接入
 
@@ -120,6 +140,8 @@ audio/{language}/champions/{id}/media.jsonl
 
 `snapshot.json` 保存五个数组以外的顶层字段。`{id}` 按外层 WAD 的基础英雄分区，未识别时用 `unknown`。实际归属看引用。容器和媒体行按 `(archive, pathHash, occurrence)` 关联，`occurrence` 从 0 开始。固定路径可用于独立数据分支，未来如写入 Git，先形成正式服数据提交，再在提交外登记代码、清单对、修订与数据 SHA 的映射。更正追加修订，PBE 不进入此历史。
 
-本地库先写入对象并回读，再加锁核对目录仍是任务开始时的版本，最后原子替换目录。迟到任务须重新读取后重试。正式服条目保存在 `history/{region}/{patch}/{dataRevision}.json`。`rollback --root DIR` 会核验 `previous-index.json` 及引用的包，再恢复目录。`serve` 只公开当前目录及其引用，上一份目录引用的对象有最长 900 秒的过渡期。未引用的文件不会自动清除，不能将整个运行目录作为公共站点发布。
+本地库先写入对象并回读，再加锁核对目录仍是任务开始时的版本。迟到任务须重新读取后重试。正式服条目保存在 `history/{region}/{patch}/{dataRevision}.json`。`rollback --root DIR` 会核验 `previous-index.json` 及引用的包，再恢复目录。保存和回滚在同一写锁内先后原子替换 `index.json` 和有变化的 `versions.json`。两次写入之间发生中断时，以完整目录为准，运行 `versions` 补建。
+
+`serve` 从当前完整目录生成选版响应，只公开这两个入口及已确认的快照。上一份目录引用的对象有最长 900 秒的过渡期。未引用的文件不会自动清除，不能将整个运行目录作为公共站点发布。
 
 `cache/` 可重建。清单、LCU 资料、基础 BIN、目录和容器分开核对，只有算法和分片身份等证据充分才跳过读取。证据不足时重新取逻辑字节，按内容摘要复用符合规则的结果。改变二进制解析、归属或完整性语义需递增 `rulesRevision` 并复核真实样本。不兼容的格式变化需更新 `schemaVersion` 和路由版本。

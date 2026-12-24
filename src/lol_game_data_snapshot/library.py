@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .pairs import normalize_patch, validate_pair, version_key
 from .snapshot import DIGEST, descriptor, pack, scope_for, unpack
-from .storage import RULES_REVISION, SCHEMA_VERSION, write_atomic, write_json
+from .storage import RULES_REVISION, SCHEMA_VERSION, encode, write_atomic, write_json
 
 PREFIX = "/audio-data/v1/"
 AVAILABLE = {"ready", "partial"}
@@ -30,6 +30,20 @@ def entries(index: dict) -> Iterator[dict]:
     yield from index["live"]
     if index["pbe"] is not None:
         yield index["pbe"]
+
+
+def versions_for(index: dict) -> dict:
+    """从已核验的目录提取选版数据。三字段无法标注过期，旧对只留在完整目录。"""
+
+    def row(item: dict) -> dict:
+        pair = item["pair"]
+        return {"patch": pair["patch"], "gameId": pair["game"]["id"], "lcuId": pair["lcu"]["id"]}
+
+    pbe = index["pbe"]
+    return {
+        "live": [row(item) for item in index["live"] if not item["stale"]],
+        "pbe": row(pbe) if pbe is not None and not pbe["stale"] else None,
+    }
 
 
 def find_entry(index: dict, selector: str) -> dict:
@@ -124,6 +138,7 @@ class Library:
         self.root = root
         self.site = root / "site"
         self.path = self.site / PREFIX.lstrip("/") / "index.json"
+        self.versions_path = self.path.with_name("versions.json")
         self.previous = root / "previous-index.json"
 
     def read(self) -> dict:
@@ -152,11 +167,38 @@ class Library:
             raise ValueError("invalid object path")
         return self.path.parent / "snapshots" / digest / f"{language}.json.gz"
 
-    def verify(self, index: dict) -> None:
+    def _verify_packages(self, index: dict) -> None:
         validate_index(index)
         for item in entries(index):
             if "snapshot" in item:
                 self.load(item)
+
+    def verify(self, index: dict) -> None:
+        self._verify_packages(index)
+        # 兼容尚未生成选版文件的旧库。回滚时只核验备份目录及其包。
+        if not self.versions_path.exists():
+            return
+        if json.loads(self.versions_path.read_bytes()) != versions_for(index):
+            raise ValueError("versions.json disagrees with index.json")
+
+    def _write_versions(self, index: dict) -> dict:
+        versions = versions_for(index)
+        data = encode(versions) + b"\n"
+        if not self.versions_path.is_file() or self.versions_path.read_bytes() != data:
+            write_atomic(self.versions_path, data)
+        return versions
+
+    def rebuild_versions(self) -> dict:
+        """只读取已有目录，离线补建选版文件，不改变目录修订和回滚点。"""
+        if not self.path.is_file():
+            raise ValueError("no index to build versions.json from")
+        with _lock(self.root / "index.lock"):
+            return self._write_versions(self.read())
+
+    def _write_index(self, index: dict) -> None:
+        # 两个文件在同一写锁内分别原子替换。完整目录始终是重建依据。
+        write_json(self.path, index)
+        self._write_versions(index)
 
     def _save(
         self, old: dict, new: dict, *, backup: bool = True, record: dict | None = None
@@ -178,19 +220,19 @@ class Library:
                 if path.exists() and json.loads(path.read_bytes()) != record:
                     raise ValueError("data revision already exists")
                 write_json(path, record)
-            write_json(self.path, new)
+            self._write_index(new)
         return new
 
     def rollback(self) -> dict:
         """当前目录截断或丢包时也可恢复，坏目录不能覆盖可用备份。"""
         with _lock(self.root / "index.lock"):
             previous = json.loads(self.previous.read_bytes())
-            self.verify(previous)
+            self._verify_packages(previous)
             revision = previous["revision"]
             try:
                 current = self.read()
                 revision = max(revision, current["revision"])
-                self.verify(current)
+                self._verify_packages(current)
             except (ValueError, LookupError, TypeError, AttributeError, FileNotFoundError):
                 current = None
             if not current or not current["revision"]:
@@ -199,7 +241,7 @@ class Library:
                     if path.stem.isdecimal():
                         revision = max(revision, int(path.stem))
             previous["revision"] = revision + 1
-            write_json(self.path, previous)
+            self._write_index(previous)
             if current and current["revision"]:
                 write_json(self.previous, current)
             return previous
