@@ -55,7 +55,3 @@
 {"archive":"DATA/FINAL/Champions/Strawberry_Seraphine.zh_CN.wad.client","bin":"data/characters/strawberry_seraphine/skins/skin0.bin","championId":null,"code":"unknown-skin"}
 {"archive":"DATA/FINAL/Champions/Strawberry_Xayah.zh_CN.wad.client","bin":"data/characters/strawberry_xayah/skins/skin0.bin","championId":null,"code":"unknown-skin"}
 {"archive":"DATA/FINAL/Champions/Strawberry_Yasuo.zh_CN.wad.client","bin":"data/characters/strawberry_yasuo/skins/skin0.bin","championId":null,"code":"unknown-skin"}
-{"code":"catalog-incomplete-list","id":66606,"kind":"champion"}
-{"code":"catalog-incomplete-list","id":66609,"kind":"champion"}
-{"code":"catalog-read-failed","path":"Plugins/rcp-be-lol-game-data/global/default/v1/champions/66606.json","reason":"range_mismatch"}
-{"code":"catalog-read-failed","path":"Plugins/rcp-be-lol-game-data/global/default/v1/champions/66609.json","reason":"range_mismatch"}
