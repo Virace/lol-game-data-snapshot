@@ -3144,29 +3144,27 @@
     },
     "16.5": {
       "status": "partial",
-      "attempts": 1,
+      "attempts": 2,
       "source": [
         "6f3882ccb145a6ac5fafee2dd53d241276ff95e4",
         1,
         2
       ],
-      "run": "51620757977",
-      "started": "2026-12-24T17:05:50.162877Z",
-      "resumed": 0,
-      "reused": 1853,
-      "retry": true,
+      "run": "51642734805",
+      "started": "2026-12-24T19:02:33.546774Z",
+      "resumed": 199,
+      "reused": 0,
+      "retry": false,
       "issues": {
         "missing-voice-declaration": 29,
         "unknown-champion": 11,
         "unreadable-bin": 1,
         "unassigned-container": 6,
-        "unknown-skin": 10,
-        "catalog-incomplete-list": 2,
-        "catalog-read-failed": 2
+        "unknown-skin": 10
       },
-      "bytes": 5057749,
-      "jsonlBytes": 39484864,
-      "seconds": 478.5
+      "bytes": 5057688,
+      "jsonlBytes": 39484493,
+      "seconds": 45.8
     },
     "16.6": {
       "status": "partial",
@@ -3543,7 +3541,7 @@
       "seconds": 315.0
     }
   },
-  "dataHead": "aedeb6f332a917c05dbdbea8f3051316fe30d6b6",
+  "dataHead": "43ee810e43e7351a4afc45b89eedecf818e31a2e",
   "candidates": [
     "10.11",
     "10.12",
