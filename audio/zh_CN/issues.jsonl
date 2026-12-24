@@ -1,5 +1,3 @@
-{"alias":"Annie","archive":"DATA/FINAL/Champions/Annie.zh_CN.wad.client","bin":"data/characters/annie/skins/skin15.bin","code":"unreadable-bin","reason":"range_mismatch","skinNumber":15}
-{"alias":"AurelionSol","archive":"DATA/FINAL/Champions/AurelionSol.zh_CN.wad.client","bin":"data/characters/aurelionsol/skins/skin8.bin","code":"unreadable-bin","reason":"range_mismatch","skinNumber":8}
 {"alias":"Ruby_Amumu","archive":"DATA/FINAL/Champions/Ruby_Amumu.zh_CN.wad.client","bin":"data/characters/ruby_amumu/skins/skin0.bin","code":"missing-voice-declaration","skinNumber":0}
 {"alias":"Ruby_Blitzcrank","archive":"DATA/FINAL/Champions/Ruby_Blitzcrank.zh_CN.wad.client","bin":"data/characters/ruby_blitzcrank/skins/skin0.bin","code":"missing-voice-declaration","skinNumber":0}
 {"alias":"Ruby_Brand","archive":"DATA/FINAL/Champions/Ruby_Brand.zh_CN.wad.client","bin":"data/characters/ruby_brand/skins/skin0.bin","code":"missing-voice-declaration","skinNumber":0}
@@ -58,4 +56,6 @@
 {"archive":"DATA/FINAL/Champions/Strawberry_Xayah.zh_CN.wad.client","bin":"data/characters/strawberry_xayah/skins/skin0.bin","championId":null,"code":"unknown-skin"}
 {"archive":"DATA/FINAL/Champions/Strawberry_Yasuo.zh_CN.wad.client","bin":"data/characters/strawberry_yasuo/skins/skin0.bin","championId":null,"code":"unknown-skin"}
 {"code":"catalog-incomplete-list","id":66606,"kind":"champion"}
+{"code":"catalog-incomplete-list","id":66609,"kind":"champion"}
 {"code":"catalog-read-failed","path":"Plugins/rcp-be-lol-game-data/global/default/v1/champions/66606.json","reason":"range_mismatch"}
+{"code":"catalog-read-failed","path":"Plugins/rcp-be-lol-game-data/global/default/v1/champions/66609.json","reason":"range_mismatch"}
