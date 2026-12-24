@@ -2137,8 +2137,8 @@
       "seconds": 354.7
     },
     "14.10": {
-      "status": "running",
-      "attempts": 0,
+      "status": "partial",
+      "attempts": 1,
       "source": [
         "6f3882ccb145a6ac5fafee2dd53d241276ff95e4",
         1,
@@ -2146,13 +2146,20 @@
       ],
       "run": "51577634817",
       "started": "2026-12-24T12:51:22.178353Z",
-      "archives": [
-        160,
-        168
-      ]
+      "resumed": 0,
+      "reused": 1642,
+      "retry": false,
+      "issues": {
+        "unreadable-bin": 1,
+        "unknown-champion": 1,
+        "unknown-media": 1
+      },
+      "bytes": 4047705,
+      "jsonlBytes": 33143103,
+      "seconds": 361.7
     }
   },
-  "dataHead": "55da247b4ae7547b8e8421daabc9f99025842cf2",
+  "dataHead": "690263682549d3ec492084a5b7994d81a3188f51",
   "candidates": [
     "10.11",
     "10.12",
@@ -2312,8 +2319,7 @@
     "16.24"
   ],
   "summary": {
-    "partial": 96,
-    "running": 1,
+    "partial": 97,
     "unseen": 59
   }
 }
