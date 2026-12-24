@@ -19,8 +19,8 @@ on:
         default: "16.24"
       batch:
         description: Maximum patches per run
-        type: number
-        default: 1
+        type: string
+        default: "1"
       chain:
         description: Dispatch another batch while work remains
         type: boolean
