@@ -1,11 +1,3 @@
-{"alias":"KogMaw","archive":"DATA/FINAL/Champions/KogMaw.zh_CN.wad.client","bin":"data/characters/kogmaw/skins/skin11.bin","code":"missing-voice-declaration","skinNumber":11}
-{"alias":"KogMaw","archive":"DATA/FINAL/Champions/KogMaw.zh_CN.wad.client","bin":"data/characters/kogmaw/skins/skin12.bin","code":"missing-voice-declaration","skinNumber":12}
-{"alias":"KogMaw","archive":"DATA/FINAL/Champions/KogMaw.zh_CN.wad.client","bin":"data/characters/kogmaw/skins/skin13.bin","code":"missing-voice-declaration","skinNumber":13}
-{"alias":"KogMaw","archive":"DATA/FINAL/Champions/KogMaw.zh_CN.wad.client","bin":"data/characters/kogmaw/skins/skin14.bin","code":"missing-voice-declaration","skinNumber":14}
-{"alias":"KogMaw","archive":"DATA/FINAL/Champions/KogMaw.zh_CN.wad.client","bin":"data/characters/kogmaw/skins/skin15.bin","code":"missing-voice-declaration","skinNumber":15}
-{"alias":"KogMaw","archive":"DATA/FINAL/Champions/KogMaw.zh_CN.wad.client","bin":"data/characters/kogmaw/skins/skin16.bin","code":"missing-voice-declaration","skinNumber":16}
-{"alias":"KogMaw","archive":"DATA/FINAL/Champions/KogMaw.zh_CN.wad.client","bin":"data/characters/kogmaw/skins/skin17.bin","code":"missing-voice-declaration","skinNumber":17}
-{"alias":"KogMaw","archive":"DATA/FINAL/Champions/KogMaw.zh_CN.wad.client","bin":"data/characters/kogmaw/skins/skin18.bin","code":"missing-voice-declaration","skinNumber":18}
 {"alias":"TFTChampion","archive":"DATA/FINAL/Champions/TFTChampion.zh_CN.wad.client","bin":"data/characters/tftchampion/skins/skin0.bin","code":"unreadable-bin","reason":"FormatError","skinNumber":0}
 {"alias":"TFTChampion","archive":"DATA/FINAL/Champions/TFTChampion.zh_CN.wad.client","code":"unknown-champion"}
 {"archive":"DATA/FINAL/Champions/Urgot.zh_CN.wad.client","code":"unknown-media","pathHash":"505C9EFE9782DEBD"}
