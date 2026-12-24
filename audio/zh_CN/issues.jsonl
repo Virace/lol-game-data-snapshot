@@ -1,8 +1,3 @@
-{"alias":"Lux","archive":"DATA/FINAL/Champions/Lux.zh_CN.wad.client","bin":"data/characters/lux/skins/skin10.bin","code":"missing-voice-declaration","skinNumber":10}
-{"alias":"Lux","archive":"DATA/FINAL/Champions/Lux.zh_CN.wad.client","bin":"data/characters/lux/skins/skin11.bin","code":"missing-voice-declaration","skinNumber":11}
-{"alias":"Lux","archive":"DATA/FINAL/Champions/Lux.zh_CN.wad.client","bin":"data/characters/lux/skins/skin12.bin","code":"missing-voice-declaration","skinNumber":12}
-{"alias":"Lux","archive":"DATA/FINAL/Champions/Lux.zh_CN.wad.client","bin":"data/characters/lux/skins/skin13.bin","code":"missing-voice-declaration","skinNumber":13}
-{"alias":"Lux","archive":"DATA/FINAL/Champions/Lux.zh_CN.wad.client","bin":"data/characters/lux/skins/skin9.bin","code":"missing-voice-declaration","skinNumber":9}
 {"alias":"TFTChampion","archive":"DATA/FINAL/Champions/TFTChampion.zh_CN.wad.client","bin":"data/characters/tftchampion/skins/skin0.bin","code":"unreadable-bin","reason":"FormatError","skinNumber":0}
 {"alias":"TFTChampion","archive":"DATA/FINAL/Champions/TFTChampion.zh_CN.wad.client","code":"unknown-champion"}
 {"archive":"DATA/FINAL/Champions/Urgot.zh_CN.wad.client","code":"unknown-media","pathHash":"505C9EFE9782DEBD"}
