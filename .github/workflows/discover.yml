@@ -1,0 +1,44 @@
+name: Check snapshot sources
+on:
+  workflow_call:
+    inputs:
+      task:
+        type: string
+        required: true
+      first:
+        type: string
+        required: true
+      last:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - run: uv sync --locked
+      - run: uv run --locked ruff check
+      - run: uv run --locked pytest -q
+      - run: uv run --locked lol-game-data-snapshot verify --root examples/annie
+      - name: Check pinned archive endpoints
+        if: inputs.task == 'discover'
+        env:
+          FIRST: ${{ inputs.first }}
+          LAST: ${{ inputs.last }}
+        run: |
+          uv run --locked lol-game-data-snapshot list --patch "$FIRST" --patch "$LAST" |
+            jq -e 'all(.[]; (.candidates | length) > 0)'

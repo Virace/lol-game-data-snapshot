@@ -17,7 +17,7 @@ from .pairs import (
     select_pair,
     version_key,
 )
-from .scan import build_snapshot
+from .scan import ScanCheckpoint, build_snapshot
 from .sources import ManifestStore
 
 LOGGER = logging.getLogger(__name__)
@@ -52,6 +52,7 @@ def _analyze(
     *,
     rebuild: bool,
     game_dir: Path | None,
+    checkpoint: ScanCheckpoint | None,
 ) -> tuple[dict, bool]:
     pair = entry["pair"]
     if not rebuild and game_dir is None and entry["coverage"]["status"] == "ready":
@@ -63,7 +64,9 @@ def _analyze(
     LOGGER.info("Analyzing %s %s", pair["patch"], entry["scope"]["language"])
     error = None
     try:
-        snapshot = build_snapshot(pair, store, entry["scope"], game_dir=game_dir)
+        snapshot = build_snapshot(
+            pair, store, entry["scope"], game_dir=game_dir, checkpoint=checkpoint
+        )
     except READ_ERRORS as exc:
         snapshot = None
         error = failure_reason(exc)
@@ -81,10 +84,13 @@ def refresh(
     pairs_only: bool = False,
     rebuild: bool = False,
     game_dir: Path | None = None,
+    checkpoint: ScanCheckpoint | None = None,
 ) -> list[dict]:
     """每个补丁各自保存状态。重跑时继续未决项，同一已完成来源只复核清单。"""
     if bool(patches) == bool(current):
         raise ValueError("choose an explicit archive batch or one current channel")
+    if checkpoint and (current == "pbe" or game_dir or checkpoint.group_size < 1):
+        raise ValueError("checkpoints require live manifests and a positive group size")
     if store.offline and current:
         raise ValueError("current releases require online discovery")
     channel = current or "live"
@@ -173,6 +179,7 @@ def refresh(
                         generator,
                         rebuild=rebuild,
                         game_dir=game_dir,
+                        checkpoint=checkpoint,
                     )
             except RetainedEntryError as exc:
                 # 只隔离本补丁的拒绝替换。目录竞争或写入失败仍须停止，避免继续用旧目录。

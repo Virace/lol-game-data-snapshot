@@ -1,26 +1,91 @@
-name: Check audio snapshot
+name: Audio history
+run-name: "${{ inputs.task }} · ${{ inputs.first }} – ${{ inputs.last }} · batch ${{ inputs.batch }}"
 
 on:
   workflow_dispatch:
+    inputs:
+      task:
+        description: Verify, check pairs, scan the archive or refresh the current release
+        type: choice
+        options: [verify, discover, backfill, retry, live, pbe]
+        default: verify
+      first:
+        description: First archived patch, inclusive
+        type: string
+        default: "10.11"
+      last:
+        description: Last archived patch, inclusive
+        type: string
+        default: "16.24"
+      batch:
+        description: Maximum patches per run
+        type: number
+        default: 1
+      chain:
+        description: Dispatch another batch while work remains
+        type: boolean
+        default: false
+      pause:
+        description: Hand off after the first new archive group (resume drill)
+        type: boolean
+        default: false
+      expected_sha:
+        description: Commit pinned by the previous batch
+        type: string
+        default: ""
+
+concurrency:
+  group: audio-history-${{ inputs.task == 'verify' && 'check' || 'writer' }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  verify:
+  discover:
+    if: inputs.task == 'verify' || inputs.task == 'discover'
+    uses: ./.github/workflows/discover.yml
+    with:
+      task: ${{ inputs.task }}
+      first: ${{ inputs.first }}
+      last: ${{ inputs.last }}
+
+  history:
+    needs: discover
+    if: >-
+      !cancelled() && inputs.task != 'verify' &&
+      (needs.discover.result == 'success' || needs.discover.result == 'skipped') &&
+      (inputs.expected_sha == '' || inputs.expected_sha == github.sha)
+    permissions:
+      contents: write
+    uses: ./.github/workflows/backfill.yml
+    with:
+      task: ${{ inputs.task }}
+      first: ${{ inputs.first }}
+      last: ${{ inputs.last }}
+      batch: ${{ inputs.batch }}
+      pause: ${{ inputs.pause }}
+
+  next:
+    needs: history
+    if: >-
+      !cancelled() && needs.history.result == 'success' && inputs.chain &&
+      needs.history.outputs.more == 'true' &&
+      (inputs.task == 'discover' || inputs.task == 'backfill')
+    permissions:
+      actions: write
+      contents: read
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TASK: ${{ inputs.task }}
+      FIRST: ${{ inputs.first }}
+      LAST: ${{ inputs.last }}
+      BATCH: ${{ inputs.batch }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "0.14.0"
-      - run: uv sync --locked
-      - run: uv run --locked ruff check
-      - run: uv run --locked pytest -q
-      - run: uv run --locked lol-game-data-snapshot verify --root examples/annie
+      - name: Continue the same range on a fresh runner
+        run: |
+          gh workflow run update.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+            -f task="$TASK" -f first="$FIRST" -f last="$LAST" -f batch="$BATCH" \
+            -f chain=true -f pause=false -f expected_sha="$GITHUB_SHA"

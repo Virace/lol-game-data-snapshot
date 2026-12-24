@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from hashlib import sha256
@@ -19,7 +21,7 @@ from .pairs import inspect_build, validate_pair
 from .references import read_declarations, resolve_references
 from .snapshot import canonical, measure
 from .sources import ManifestStore, open_wad
-from .storage import RULES_REVISION, SCHEMA_VERSION, Cache
+from .storage import RULES_REVISION, SCHEMA_VERSION, Cache, encode, write_json
 
 _CHAMPION = re.compile(
     r"DATA/FINAL/Champions/([^/.]+)(?:\.([a-z]{2}_[a-z]{2}))?\.wad\.client", re.IGNORECASE
@@ -239,8 +241,77 @@ def _catalog(manifest: Manifest, scope: dict, cache: Cache) -> tuple[list[dict],
     return champions, issues
 
 
+@dataclass
+class ScanCheckpoint:
+    """仅保存已扫描的事实。发布回调成功返回后才开始下一组。"""
+
+    directory: Path
+    publish: Callable[[int, int], None]
+    group_size: int = 32
+
+    def restore(self, scan: _Archive, key: str) -> bool:
+        path = self.directory / f"{key}.json"
+        try:
+            record = json.loads(path.read_bytes())
+            fields = record["facts"]
+            if record["digest"] != sha256(encode([key, fields])).hexdigest():
+                return False
+            scan.entries, scan.containers, scan.references, scan.issues = fields
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+        scan.stats["resumedArchives"] += 1
+        return True
+
+    def save(self, scan: _Archive, key: str) -> None:
+        if any(issue["code"].startswith("unreadable-") for issue in scan.issues):
+            return
+        fields = [scan.entries, scan.containers, scan.references, scan.issues]
+        write_json(
+            self.directory / f"{key}.json",
+            {"digest": sha256(encode([key, fields])).hexdigest(), "facts": fields},
+        )
+
+
+def _scan_archives(
+    scans: list[_Archive],
+    store: ManifestStore,
+    cache: Cache,
+    pair: dict,
+    scope: dict,
+    game_dir: Path | None,
+    checkpoint: ScanCheckpoint | None,
+) -> None:
+    pending = []
+    for scan in scans:
+        # 清单 ID 固定实际文件，另绑定本次 LCU 归属。资料重读后不沿用缺失资料时的分析。
+        key = sha256(
+            encode([SCHEMA_VERSION, RULES_REVISION, pair, scope, scan.alias, scan.champions])
+        ).hexdigest()
+        if not checkpoint or not checkpoint.restore(scan, key):
+            pending.append((scan, key))
+    size = checkpoint.group_size if checkpoint else max(len(scans), 1)
+    with ThreadPoolExecutor(max_workers=store.workers) as pool:
+        for start in range(0, len(pending), size):
+            group = pending[start : start + size]
+            jobs = [pool.submit(a.scan, cache, scope["language"], game_dir) for a, _ in group]
+            for (archive, key), job in zip(group, jobs, strict=True):
+                job.result()
+                if checkpoint:
+                    checkpoint.save(archive, key)
+            if checkpoint:
+                done = len(scans) - len(pending) + start + len(group)
+                checkpoint.publish(done, len(scans))
+    for scan in scans:
+        store.stats.update(scan.stats)
+
+
 def build_snapshot(
-    pair: dict, store: ManifestStore, scope: dict, *, game_dir: Path | None = None
+    pair: dict,
+    store: ManifestStore,
+    scope: dict,
+    *,
+    game_dir: Path | None = None,
+    checkpoint: ScanCheckpoint | None = None,
 ) -> dict:
     """以两份实际清单重新核验来源。缓存只返回分离的事实，归属始终由当版输入确认。"""
     validate_pair(pair)
@@ -255,12 +326,9 @@ def build_snapshot(
         scans, available = _archives(game, scope, champions)
         if not available:
             issues.append({"code": "language-unavailable", "language": scope["language"]})
-        with ThreadPoolExecutor(max_workers=store.workers) as pool:
-            jobs = [pool.submit(a.scan, cache, scope["language"], game_dir) for a in scans]
-            for archive, job in zip(scans, jobs, strict=True):
-                job.result()
-                store.stats.update(archive.stats)
-                issues.extend(archive.issues)
+        _scan_archives(scans, store, cache, pair, scope, game_dir, checkpoint)
+        for archive in scans:
+            issues.extend(archive.issues)
 
     snapshot = {
         "schemaVersion": SCHEMA_VERSION,

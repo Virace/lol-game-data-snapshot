@@ -1,0 +1,70 @@
+name: Collect audio snapshots
+on:
+  workflow_call:
+    inputs:
+      task:
+        type: string
+        required: true
+      first:
+        type: string
+        required: true
+      last:
+        type: string
+        required: true
+      batch:
+        type: number
+        required: true
+      pause:
+        type: boolean
+        required: true
+    outputs:
+      more:
+        value: ${{ jobs.batch.outputs.more }}
+
+permissions:
+  contents: write
+
+jobs:
+  batch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs:
+      more: ${{ steps.collect.outputs.more }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+      - run: uv sync --locked --no-dev
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: inputs.task != 'pbe' && inputs.task != 'discover'
+        with:
+          path: ${{ runner.temp }}/history-facts
+          key: audio-facts-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: audio-facts-v1-
+      - name: Verify, scan, publish and reclaim scratch space
+        id: collect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FIRST: ${{ inputs.first }}
+          LAST: ${{ inputs.last }}
+          BATCH_SIZE: ${{ inputs.batch }}
+          HISTORY_TASK: ${{ inputs.task }}
+          PAUSE: ${{ inputs.pause }}
+        run: |
+          df -h "$RUNNER_TEMP"
+          .venv/bin/python -u scripts/history_batch.py
+          df -h "$RUNNER_TEMP"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: inputs.task != 'pbe' && inputs.task != 'discover'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/history-facts
+          key: audio-facts-v1-${{ github.run_id }}-${{ github.run_attempt }}
