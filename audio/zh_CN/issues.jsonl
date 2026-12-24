@@ -1,15 +1,5 @@
 {"alias":"TFTChampion","archive":"DATA/FINAL/Champions/TFTChampion.zh_CN.wad.client","bin":"data/characters/tftchampion/skins/skin0.bin","code":"unreadable-bin","reason":"FormatError","skinNumber":0}
 {"alias":"TFTChampion","archive":"DATA/FINAL/Champions/TFTChampion.zh_CN.wad.client","code":"unknown-champion"}
-{"archive":"DATA/FINAL/Champions/Ahri.zh_CN.wad.client","bin":"data/characters/ahri/skins/skin86.bin","championId":103,"code":"unknown-skin"}
-{"archive":"DATA/FINAL/Champions/Kaisa.zh_CN.wad.client","bin":"data/characters/kaisa/skins/skin71.bin","championId":145,"code":"unknown-skin"}
-{"archive":"DATA/FINAL/Champions/Seraphine.zh_CN.wad.client","bin":"data/characters/seraphine/skins/skin2.bin","championId":147,"code":"unknown-skin"}
-{"archive":"DATA/FINAL/Champions/Seraphine.zh_CN.wad.client","bin":"data/characters/seraphine/skins/skin3.bin","championId":147,"code":"unknown-skin"}
-{"archive":"DATA/FINAL/Champions/Seraphine.zh_CN.wad.client","code":"unassigned-container","pathHash":"3AC0B81D126B9710"}
-{"archive":"DATA/FINAL/Champions/Seraphine.zh_CN.wad.client","code":"unassigned-container","pathHash":"4FEBBFBA6A3CDFCB"}
-{"archive":"DATA/FINAL/Champions/Seraphine.zh_CN.wad.client","code":"unassigned-container","pathHash":"63586BF01F788508"}
-{"archive":"DATA/FINAL/Champions/Seraphine.zh_CN.wad.client","code":"unassigned-container","pathHash":"7B6265875A4DED3A"}
-{"archive":"DATA/FINAL/Champions/Seraphine.zh_CN.wad.client","code":"unassigned-container","pathHash":"BE84B19DEED377F9"}
-{"archive":"DATA/FINAL/Champions/Seraphine.zh_CN.wad.client","code":"unassigned-container","pathHash":"E2059B113485D477"}
 {"archive":"DATA/FINAL/Champions/Soraka.zh_CN.wad.client","bin":"data/characters/jade_soraka/skins/skin64.bin","championId":60016,"code":"unknown-skin"}
 {"archive":"DATA/FINAL/Champions/Soraka.zh_CN.wad.client","bin":"data/characters/jade_soraka/skins/skin65.bin","championId":60016,"code":"unknown-skin"}
 {"archive":"DATA/FINAL/Champions/Soraka.zh_CN.wad.client","bin":"data/characters/jade_soraka/skins/skin66.bin","championId":60016,"code":"unknown-skin"}
@@ -18,5 +8,4 @@
 {"archive":"DATA/FINAL/Champions/Soraka.zh_CN.wad.client","bin":"data/characters/jade_soraka/skins/skin69.bin","championId":60016,"code":"unknown-skin"}
 {"archive":"DATA/FINAL/Champions/Soraka.zh_CN.wad.client","bin":"data/characters/jade_soraka/skins/skin70.bin","championId":60016,"code":"unknown-skin"}
 {"archive":"DATA/FINAL/Champions/Soraka.zh_CN.wad.client","bin":"data/characters/jade_soraka/skins/skin71.bin","championId":60016,"code":"unknown-skin"}
-{"archive":"DATA/FINAL/Champions/Tristana.zh_CN.wad.client","bin":"data/characters/tristana/skins/skin80.bin","championId":18,"code":"unknown-skin"}
 {"archive":"DATA/FINAL/Champions/TwistedFate.zh_CN.wad.client","bin":"data/characters/jade_twistedfate/skins/skin35.bin","championId":60004,"code":"unknown-skin"}
