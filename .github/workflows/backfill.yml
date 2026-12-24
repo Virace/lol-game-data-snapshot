@@ -44,7 +44,7 @@ jobs:
           enable-cache: false
       - run: uv sync --locked --no-dev
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: inputs.task != 'pbe' && inputs.task != 'discover'
+        if: inputs.task != 'discover'
         with:
           path: ${{ runner.temp }}/history-facts
           key: audio-facts-v2-${{ github.run_id }}-${{ github.run_attempt }}
@@ -62,6 +62,14 @@ jobs:
           df -h "$RUNNER_TEMP"
           .venv/bin/python -u scripts/history_batch.py
           df -h "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.task == 'pbe'
+        with:
+          name: audio-preview
+          path: ${{ runner.temp }}/audio-preview
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: inputs.task != 'pbe' && inputs.task != 'discover'
         continue-on-error: true

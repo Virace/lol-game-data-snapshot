@@ -14,7 +14,12 @@ from pathlib import Path
 from history_git import History
 
 from lol_game_data_snapshot.compare import compare_snapshots
-from lol_game_data_snapshot.discovery import ARCHIVE_COMMIT, discover_archive, discover_current
+from lol_game_data_snapshot.discovery import (
+    ARCHIVE_COMMIT,
+    DiscoveryError,
+    discover_archive,
+    discover_current,
+)
 from lol_game_data_snapshot.library import Library, find_entry, now
 from lol_game_data_snapshot.pairs import normalize_patch, version_key
 from lol_game_data_snapshot.records import export_records, read_records
@@ -22,7 +27,7 @@ from lol_game_data_snapshot.refresh import refresh
 from lol_game_data_snapshot.scan import ScanCheckpoint
 from lol_game_data_snapshot.snapshot import pack, scope_for, unpack
 from lol_game_data_snapshot.sources import ManifestStore
-from lol_game_data_snapshot.storage import RULES_REVISION, SCHEMA_VERSION, write_json
+from lol_game_data_snapshot.storage import RULES_REVISION, SCHEMA_VERSION, write_atomic, write_json
 
 SCOPE = scope_for("zh_CN")
 SOURCE = [ARCHIVE_COMMIT, SCHEMA_VERSION, RULES_REVISION]
@@ -44,14 +49,22 @@ def watch_disk(scratch: Path, stop: threading.Event) -> None:
 
 def preview(history: History, cache: Path) -> None:
     """PBE 仅在本次运行与正式服基线对比，禁止写入正式服分支。"""
-    entry = find_entry(history.read("index.json"), "latest")
+    index = history.read("index.json")
+    entry = find_entry(index, "latest")
     if entry["stale"]:
         raise ValueError("stale live baseline")
     live = history.snapshot(entry)
     lib = Library(history.root / "preview")
+    write_json(lib.path, {**index, "live": [entry], "gaps": []})
+    write_atomic(lib.object_path(entry), pack(live))
     (result,) = refresh(lib, ManifestStore(cache), SCOPE, current="pbe")
+    if "gap" in result or "error" in result:
+        raise ValueError("PBE discovery failed")
     current = lib.load(result["entry"])
+    lib.verify(lib.read())
     report = compare_snapshots(live, current, summary_only=True)
+    # 预览产物只含两个经验证的端点和目录，不包含工作库、缓存或客户端资源。
+    shutil.copytree(lib.site, Path(os.environ["RUNNER_TEMP"]) / "audio-preview" / "site")
     summary(f"Live {entry['pair']['patch']} → PBE {current['pair']['patch']}")
     summary(f"\nCoverage `{current['coverage']}`")
     summary(f"\nComparison `{report['summary']}`")
@@ -59,11 +72,18 @@ def preview(history: History, cache: Path) -> None:
 
 def candidates(cache: Path, first: str, last: str) -> list[str]:
     low, high = version_key(normalize_patch(first)), version_key(normalize_patch(last))
-    patches = [
-        patch
-        for patch in discover_archive(cache=cache)
-        if version_key("10.11") <= version_key(patch)
-    ]
+    retries = iter((4, 12))
+    while True:
+        try:
+            archive = discover_archive(cache=cache)
+            break
+        except DiscoveryError as exc:
+            delay = next(retries, None)
+            if not exc.__cause__ or delay is None:
+                raise
+            LOGGER.warning("Retrying archive after %d s", delay)
+            time.sleep(delay)
+    patches = [patch for patch in archive if version_key("10.11") <= version_key(patch)]
     if first not in patches or last not in patches or low > high:
         raise ValueError("expected two ordered endpoints in the pinned NA1 archive")
     return patches
@@ -105,6 +125,26 @@ def queue(history: History, patches: list[str], *, pairs_only: bool) -> list[str
     return running + pending + retry
 
 
+def unchanged_live(history: History, current: list, patch: str) -> bool:
+    if not history.parent:
+        return False
+    entry = next(
+        (e for e in history.read("index.json")["live"] if e["pair"]["patch"] == patch), None
+    )
+    return bool(
+        entry
+        and "snapshot" in entry
+        and not entry["stale"]
+        and entry["rulesRevision"] == RULES_REVISION
+        and entry["scope"] == SCOPE
+        and not history.progress["patches"][patch].get("retry")
+        and all(
+            {c.id for c in current if c.side == side} == {entry["pair"][side]["id"]}
+            for side in ("game", "lcu")
+        )
+    )
+
+
 def refresh_timeline(history: History, index: dict, snapshot: dict, patches: list[str]) -> None:
     """仅重算和本次数据相连的区间，未采集的补丁不能被相邻采样掩盖。"""
     patch = snapshot["pair"]["patch"]
@@ -119,7 +159,12 @@ def refresh_timeline(history: History, index: dict, snapshot: dict, patches: lis
         intervals.pop(key, None)
         adjacent = right if left == patch else left
         entry = next((e for e in index["live"] if e["pair"]["patch"] == adjacent), None)
-        if not entry or "snapshot" not in entry or entry["stale"]:
+        if (
+            not entry
+            or "snapshot" not in entry
+            or entry["stale"]
+            or entry["rulesRevision"] != snapshot["rulesRevision"]
+        ):
             continue
         other = history.snapshot(entry)
         before, after = (snapshot, other) if left == patch else (other, snapshot)
@@ -214,6 +259,7 @@ def process(
         patches=[patch] if task != "live" else None,
         current="live" if task == "live" else None,
         pairs_only=task == "discover",
+        rebuild=task == "retry",
         checkpoint=ScanCheckpoint(checkpoint_dir, save_group),
     )
     index = lib.read()
@@ -281,14 +327,18 @@ def run() -> bool:
     start = time.monotonic()
     if task == "pbe":
         with tempfile.TemporaryDirectory(prefix="preview-", dir=scratch) as path:
-            preview(History(Path(path), remote), Path(path) / "cache")
+            try:
+                preview(History(Path(path), remote), cache)
+            finally:
+                clean_cache(cache)
         summary(f"\nElapsed {time.monotonic() - start:.1f} s.")
         return False
     deadline = start + 4 * 3600
     patches = candidates(cache, first, last)
     selected = patches[patches.index(first) : patches.index(last) + 1]
     if task == "live":
-        selected = [max((c.patch for c in discover_current() if c.side == "game"), key=version_key)]
+        current = discover_current()
+        selected = [max((c.patch for c in current if c.side == "game"), key=version_key)]
     summary(
         "| Patch | Status | Seconds | Package (MiB) | Resumed WAD | Reused containers | Free before → after (MiB) |"
     )
@@ -304,6 +354,9 @@ def run() -> bool:
         with tempfile.TemporaryDirectory(prefix="history-", dir=scratch) as path:
             history = History(Path(path), remote)
             history.progress["candidates"] = patches
+            if task == "live" and unchanged_live(history, current, selected[0]):
+                summary(f"\nCurrent verified live pair {selected[0]} is unchanged.")
+                return False
             if task in {"retry", "live"}:
                 todo = selected
             else:

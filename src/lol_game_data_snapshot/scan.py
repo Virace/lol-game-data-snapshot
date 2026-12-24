@@ -21,7 +21,7 @@ from .pairs import inspect_build, validate_pair
 from .references import read_declarations, resolve_references
 from .snapshot import canonical, measure
 from .sources import ManifestStore, open_wad
-from .storage import RULES_REVISION, SCHEMA_VERSION, Cache, encode, write_json
+from .storage import RULES_REVISION, SCHEMA_VERSION, Cache, encode, write_atomic
 
 _CHAMPION = re.compile(
     r"DATA/FINAL/Champions/([^/.]+)(?:\.([a-z]{2}_[a-z]{2}))?\.wad\.client", re.IGNORECASE
@@ -250,26 +250,27 @@ class ScanCheckpoint:
     group_size: int = 32
 
     def restore(self, scan: _Archive, key: str) -> bool:
-        path = self.directory / f"{key}.json"
         try:
-            record = json.loads(path.read_bytes())
-            fields = record["facts"]
-            if record["digest"] != sha256(encode([key, fields])).hexdigest():
+            (path,) = self.directory.glob(f"{key}-*.json")
+            data = path.read_bytes()
+            if path.name != self._name(key, data):
                 return False
-            scan.entries, scan.containers, scan.references, scan.issues = fields
+            scan.entries, scan.containers, scan.references, scan.issues = json.loads(data)
         except (OSError, ValueError, KeyError, TypeError):
             return False
         scan.stats["resumedArchives"] += 1
         return True
 
+    @staticmethod
+    def _name(key: str, data: bytes) -> str:
+        # 来源身份与摘要仅放入文件名，让相邻补丁中未改变的归档事实共享 Git 对象。
+        return f"{key}-{sha256(key.encode() + data).hexdigest()}.json"
+
     def save(self, scan: _Archive, key: str) -> None:
         if any(issue["code"].startswith("unreadable-") for issue in scan.issues):
             return
-        fields = [scan.entries, scan.containers, scan.references, scan.issues]
-        write_json(
-            self.directory / f"{key}.json",
-            {"digest": sha256(encode([key, fields])).hexdigest(), "facts": fields},
-        )
+        data = encode([scan.entries, scan.containers, scan.references, scan.issues]) + b"\n"
+        write_atomic(self.directory / self._name(key, data), data)
 
 
 def _scan_archives(

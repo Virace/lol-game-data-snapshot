@@ -6,6 +6,8 @@ import json
 import os
 import re
 import subprocess
+import time
+from collections import Counter
 from pathlib import Path
 
 from lol_game_data_snapshot.library import validate_index, versions_for
@@ -56,19 +58,31 @@ class History:
             command.append(f"--git-dir={self.git_dir}")
         if tree is not None:
             command.append(f"--work-tree={tree}")
-        return subprocess.check_output(
-            [*command, *args],
-            cwd=tree or self.root,
-            encoding="utf-8",
-            env={
-                **os.environ,
-                "GIT_TERMINAL_PROMPT": "0",
-                "GIT_AUTHOR_NAME": "github-actions[bot]",
-                "GIT_AUTHOR_EMAIL": "41898282+github-actions[bot]@users.noreply.github.com",
-                "GIT_COMMITTER_NAME": "github-actions[bot]",
-                "GIT_COMMITTER_EMAIL": "41898282+github-actions[bot]@users.noreply.github.com",
-            },
-        ).strip()
+        env = {
+            **os.environ,
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_AUTHOR_NAME": "github-actions[bot]",
+            "GIT_AUTHOR_EMAIL": "41898282+github-actions[bot]@users.noreply.github.com",
+            "GIT_COMMITTER_NAME": "github-actions[bot]",
+            "GIT_COMMITTER_EMAIL": "41898282+github-actions[bot]@users.noreply.github.com",
+        }
+        # 远端暂时不可用时只重发同一组引用，成功后丢失响应也不会增加一次提交。
+        remote = args[0] in {"fetch", "ls-remote", "push"}
+        attempt = 0
+        while True:
+            try:
+                return subprocess.check_output(
+                    [*command, *args],
+                    cwd=tree or self.root,
+                    encoding="utf-8",
+                    env=env,
+                    timeout=180 if remote else None,
+                ).strip()
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                if not remote or attempt == 2:
+                    raise
+                attempt += 1
+                time.sleep(4 * attempt)
 
     def checkout(self, sha: str, target: Path) -> None:
         if not re.fullmatch("[a-f0-9]{40}", sha):
@@ -107,9 +121,35 @@ class History:
         validate_index(index)
         if index["pbe"] is not None:
             raise ValueError("PBE cannot enter the history")
+        # 变更来源、升级规则时旧提交仍在历史中，当前映射不能指向旧版本的结果。
+        valid = {
+            e["pair"]["patch"]: e["snapshot"]["sha256"] for e in index["live"] if "snapshot" in e
+        }
+        revisions = {
+            patch: record
+            for patch, record in self.read("revisions.json").items()
+            if record["sha256"] == valid.get(patch)
+        }
+        if revisions.keys() != valid.keys():
+            raise ValueError("snapshot lacks a matching data commit")
+        write_json(self.state / "revisions.json", revisions)
+        available = valid.keys() - {e["pair"]["patch"] for e in index["live"] if e["stale"]}
+        intervals = {
+            key: report
+            for key, report in self.read("timeline.json").items()
+            if set(key.split("..")) <= available
+        }
+        write_json(self.state / "timeline.json", intervals)
+        write_atomic(self.state / ".gitattributes", b"*.json text eol=lf\n")
         write_json(self.state / "index.json", index)
         write_json(self.state / "versions.json", versions_for(index))
         self.progress["dataHead"] = data or self.data_head
+        self.progress["summary"] = dict(
+            Counter(
+                self.progress["patches"].get(patch, {}).get("status", "unseen")
+                for patch in self.progress["candidates"]
+            )
+        )
         write_atomic(
             self.state / "progress.json",
             (json.dumps(self.progress, ensure_ascii=False, indent=2) + "\n").encode(),
