@@ -61,7 +61,8 @@ uv run --locked python scripts/version_site.py check
 ### 更新与回退
 
 - [版本表工作流](../.github/workflows/versions.yml)默认只比对。启用发布前，在快照仓 `production` 环境设置 `CLOUDFLARE_ACCOUNT_ID` 变量和 `CLOUDFLARE_API_TOKEN` 密钥，使用限于 `lau-data` 的部署权限，限制为 `main`。首次路由由[独立配置](../deploy/versions/wrangler.jsonc)维护。日常发布使用 Wrangler 4.177.0 的 `versions upload` 与 `versions deploy`，不修改路由、DNS 或主站。
-- 包含新版工作流的代码进入默认分支后，在 `main` 上手动选择 `publish=true` 可发布现有 `state`。采用仓库变量 `VERSIONS_PBE=true` 才检查当前预览，默认 `pbe: null`。可选预览准备超过 5 分钟时，工作流改用空预览重新准备。内容相同跳过上传。切换版本前再次检查代码和数据提交，变化时须以最新提交重新运行。
+- 在 `main` 上手动选择 `publish=true` 可发布现有 `state`。采用仓库变量 `VERSIONS_PBE=true` 才检查当前预览，默认 `pbe: null`。可选预览准备超过 5 分钟时，工作流改用空预览重新准备。默认内容相同跳过上传。切换版本前再次检查代码和数据提交，变化时须以最新提交重新运行。
+- 更换令牌后如需验证写权限，在 `main` 上手动运行 Game versions，同时勾选 `publish` 和 `republish`（`gh workflow run versions.yml --ref main -f publish=true -f republish=true`）。工作流重新核验清单，即使内容相同也会部署新 Worker 版本。确认发布步骤成功、Worker 版本已切换且公网回读通过。单选 `republish` 仍只比对，定时任务不使用此选项。
 - 仓库变量 `VERSIONS_AUTO=true` 开启每 6 小时的 `live-pairs` 和 `main` 上正式服采集成功后的发布。清单对变化先登记 `pending`，语音分析另行运行。当前投放与历史归档双 ID、构建相同且规则一致时保留原快照来源。未取得当前补丁时停止本轮，能确定补丁的缺侧登记缺口、排除过期行。已知补丁的清单修订也会反映在表中。
 - 回读失败时先检查运行记录中的 state、内容摘要及 Worker 部署版本。需要回退时先暂停自动发布，获准后只回退 `lau-data` 到上次核验通过且预览仍有效的版本。预览已失效时用核验过的正式服数据重发空预览。按对应修订重新 `check` 并核对主站根清单。
 

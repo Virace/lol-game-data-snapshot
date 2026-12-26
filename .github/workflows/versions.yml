@@ -6,6 +6,10 @@ on:
         description: Publish a changed table to lau-data on main
         type: boolean
         default: false
+      republish:
+        description: Also publish an unchanged table (requires publish)
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       publish:
@@ -61,16 +65,16 @@ jobs:
           fi
           "${build[@]}"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        if: inputs.publish && steps.table.outputs.changed == 'true'
+        if: &should_publish inputs.publish && (steps.table.outputs.changed == 'true' || inputs.republish)
         with:
           node-version: "24"
           package-manager-cache: false
       - name: Install Wrangler
-        if: inputs.publish && steps.table.outputs.changed == 'true'
+        if: *should_publish
         working-directory: ${{ runner.temp }}
         run: npm install --no-audit --no-fund --no-save wrangler@4.177.0
       - name: Publish only this version, keeping the existing route
-        if: inputs.publish && steps.table.outputs.changed == 'true'
+        if: *should_publish
         env:
           GH_TOKEN: ${{ github.token }}
           STATE: ${{ steps.table.outputs.state }}
