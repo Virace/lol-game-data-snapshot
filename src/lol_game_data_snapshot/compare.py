@@ -183,16 +183,6 @@ def _media(before: _Group, after: _Group, *, details: bool) -> dict:
     }
 
 
-def _scope(snapshot: dict) -> tuple:
-    scope = snapshot["scope"]
-    return (
-        snapshot["rulesRevision"],
-        snapshot["pair"]["platform"],
-        scope["language"],
-        frozenset(alias.casefold() for alias in scope["aliases"]),
-    )
-
-
 def _inventory(snapshot: dict) -> tuple[Counter, set[str]]:
     originals = Counter()
     ids = set()
@@ -255,7 +245,9 @@ def compare_snapshots(left: dict, right: dict, *, summary_only: bool = False) ->
     if (
         left["schemaVersion"] != SCHEMA_VERSION
         or right["schemaVersion"] != SCHEMA_VERSION
-        or _scope(left) != _scope(right)
+        or left["rulesRevision"] != right["rulesRevision"]
+        or left["pair"]["platform"] != right["pair"]["platform"]
+        or left["scope"] != right["scope"]
     ):
         raise ValueError("incompatible snapshot format, rules, platform, language or selection")
 

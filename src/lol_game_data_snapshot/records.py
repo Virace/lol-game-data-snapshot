@@ -7,7 +7,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable
 from pathlib import Path
 
-from .snapshot import canonical, scope_for, validate_snapshot
+from .snapshot import canonical, descriptor, pack, scope_for, validate_snapshot
 from .storage import encode, write_atomic, write_json
 
 _SECTIONS = ("champions", "archives", "references", "containers", "issues")
@@ -61,7 +61,8 @@ def _rows(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_bytes().splitlines()]
 
 
-def read_records(root: Path) -> dict:
+def pack_records(root: Path) -> tuple[bytes, dict]:
+    """还原文本分区，由 pack 统一校验和排序，保留发布时的规则号。"""
     snapshot = json.loads((root / "snapshot.json").read_bytes())
     if snapshot["pair"]["channel"] != "live":
         raise ValueError("expected a live snapshot")
@@ -93,5 +94,5 @@ def read_records(root: Path) -> dict:
             if key not in records:
                 raise ValueError("WEM lacks a matching container")
             records[key]["media"].append(row)
-    validate_snapshot(snapshot)
-    return canonical(snapshot)
+    data = pack(snapshot)
+    return data, descriptor(data, language, snapshot["rulesRevision"])

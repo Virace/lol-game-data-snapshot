@@ -180,7 +180,7 @@ def _identities(champions: list[dict], issues: list[dict]) -> dict[str, tuple[in
 
 def resolve_references(
     declarations: dict,
-    champion: dict | list[dict] | None,
+    champions: list[dict],
     archive: str,
     path_hashes: Iterable[int],
     language: str,
@@ -189,7 +189,6 @@ def resolve_references(
     if not archive.lower().endswith(f".{language.lower()}.wad.client"):
         raise ValueError("language does not match the localized WAD")
     issues = list(declarations["issues"])
-    champions = [champion] if isinstance(champion, dict) else champion or []
     identities = _identities(champions, issues)
     skins = declarations["skins"]
     paths = {ref["declared"] for skin in skins for ref in skin["refs"]}

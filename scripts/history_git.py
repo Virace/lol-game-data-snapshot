@@ -10,9 +10,9 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from lol_game_data_snapshot.library import validate_index, versions_for
-from lol_game_data_snapshot.records import read_records
-from lol_game_data_snapshot.snapshot import pack, unpack
+from lol_game_data_snapshot.library import read_index, read_versions, validate_index, versions_for
+from lol_game_data_snapshot.records import pack_records
+from lol_game_data_snapshot.snapshot import unpack
 from lol_game_data_snapshot.storage import write_atomic, write_json
 
 FORMAT = "lol-game-data-snapshot/history-v1"
@@ -38,10 +38,12 @@ class History:
             self.progress = self.read("progress.json")
             if self.progress.get("format") != FORMAT or self.progress["dataHead"] != self.data_head:
                 raise ValueError("unexpected state or inconsistent data head")
-            validate_index(self.read("index.json"))
-            if self.read("versions.json") != versions_for(self.read("index.json")):
-                raise ValueError("inconsistent version list")
+            self.index = read_index(self.state / "index.json")
+            read_versions(self.state / "versions.json", self.index)
+            if self.index["pbe"] is not None:
+                raise ValueError("PBE cannot enter the history")
         else:
+            self.index = None
             self.progress = {"format": FORMAT, "patches": {}, "dataHead": None}
             write_json(self.state / "revisions.json", {})
             write_json(self.state / "timeline.json", {})
@@ -109,7 +111,8 @@ class History:
         folder.mkdir()
         self.checkout(revision["commit"], folder)
         # 同时检查语义和压缩摘要，禁止将不同清单的快照借给当前目录。
-        return unpack(pack(read_records(folder)), entry)
+        data, _ = pack_records(folder)
+        return unpack(data, entry)
 
     def commit(self, folder: Path, parent: str | None, message: str) -> str:
         self.git("read-tree", "--empty", tree=folder)
@@ -161,5 +164,6 @@ class History:
         # 两个分支都只能快进，过时的 runner 不得发布孤立的数据或目录。
         self.git("push", "--atomic", "--quiet", self.remote, *refs)
         self.parent = state
+        self.index = index
         if data:
             self.data_head = data

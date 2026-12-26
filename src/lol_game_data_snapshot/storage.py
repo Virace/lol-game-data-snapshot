@@ -6,6 +6,7 @@ import gzip
 import io
 import json
 import os
+import time
 import zlib
 from hashlib import sha256
 from pathlib import Path
@@ -35,6 +36,15 @@ def write_atomic(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", delete=False) as tmp:
         tmp.write(data)
+    # Windows 上文件可能被短暂占用。只重试同一次原子替换，不就地覆盖目标。
+    for delay in (0.05, 0.1):
+        try:
+            os.replace(tmp.name, path)
+            return
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32):
+                raise
+            time.sleep(delay)
     os.replace(tmp.name, path)
 
 

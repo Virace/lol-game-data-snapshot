@@ -35,7 +35,7 @@ uv run --locked lol-game-data-snapshot refresh --root .audio-history/pairs --pai
 
 每次保存目录都会同步生成 `<root>/site/audio-data/v1/versions.json`。每项只有 `patch`、`gameId`、`lcuId`，缺失和过期的清单对不入表。尚无快照时，完整索引中的语音状态为 `pending`。详见[选版表契约](docs/audio-data-v1.md#工作台选版表)。
 
-已有完整索引时，运行 `uv run --locked lol-game-data-snapshot versions --root .audio-history` 即可离线补建并打印该库的选版表。将 `--root` 换成已有库的路径即可，命令不重新核验远端、不读取语音包。
+已有完整索引时，运行 `uv run --locked lol-game-data-snapshot versions --root .audio-history` 即可离线补建并打印该库的选版表。将 `--root` 换成已有库的路径即可，命令不重新核验远端、不读取语音包。整库 `verify` 要求表存在且与索引一致，也会核验索引引用的所有包。缺表或错表时先用 `versions` 修复，再运行 `verify`。单独核验压缩包无需选版表。
 
 ### 生成语音快照
 

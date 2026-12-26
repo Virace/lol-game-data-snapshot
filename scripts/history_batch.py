@@ -22,7 +22,7 @@ from lol_game_data_snapshot.discovery import (
 )
 from lol_game_data_snapshot.library import Library, find_entry, now
 from lol_game_data_snapshot.pairs import normalize_patch, version_key
-from lol_game_data_snapshot.records import export_records, read_records
+from lol_game_data_snapshot.records import export_records, pack_records
 from lol_game_data_snapshot.refresh import refresh
 from lol_game_data_snapshot.scan import ScanCheckpoint
 from lol_game_data_snapshot.snapshot import pack, scope_for, unpack
@@ -49,7 +49,9 @@ def watch_disk(scratch: Path, stop: threading.Event) -> None:
 
 def preview(history: History, cache: Path) -> None:
     """PBE 仅在本次运行与正式服基线对比，禁止写入正式服分支。"""
-    index = history.read("index.json")
+    index = history.index
+    if index is None:
+        raise ValueError("missing live baseline")
     entry = find_entry(index, "latest")
     if entry["stale"]:
         raise ValueError("stale live baseline")
@@ -61,7 +63,7 @@ def preview(history: History, cache: Path) -> None:
     if "gap" in result or "error" in result:
         raise ValueError("PBE discovery failed")
     current = lib.load(result["entry"])
-    lib.verify(lib.read())
+    lib.verify()
     report = compare_snapshots(live, current, summary_only=True)
     # 预览产物只含两个经验证的端点和目录，不包含工作库、缓存或客户端资源。
     shutil.copytree(lib.site, Path(os.environ["RUNNER_TEMP"]) / "audio-preview" / "site")
@@ -93,8 +95,8 @@ def queue(history: History, patches: list[str], *, pairs_only: bool) -> list[str
     """先恢复中断项，再做新版本，最后有限重试缺口和传输失败。"""
     rows = history.progress["patches"]
     running, pending, retry = [], [], []
-    index = history.read("index.json") if history.parent else {"live": []}
-    by_patch = {e["pair"]["patch"]: e for e in index["live"]}
+    live = history.index["live"] if history.index is not None else []
+    by_patch = {e["pair"]["patch"]: e for e in live}
     revisions = history.read("revisions.json")
     for patch in patches:
         row = rows.get(patch, {})
@@ -126,11 +128,9 @@ def queue(history: History, patches: list[str], *, pairs_only: bool) -> list[str
 
 
 def unchanged_live(history: History, current: list, patch: str) -> bool:
-    if not history.parent:
+    if history.index is None:
         return False
-    entry = next(
-        (e for e in history.read("index.json")["live"] if e["pair"]["patch"] == patch), None
-    )
+    entry = next((e for e in history.index["live"] if e["pair"]["patch"] == patch), None)
     return bool(
         entry
         and "snapshot" in entry
@@ -182,7 +182,8 @@ def publish_snapshot(
     snapshot = lib.load(entry)
     export_records(snapshot, folder)
     # 重建后与压缩包地址、完整清单、统计、采集范围逐一核对，再允许推送。
-    unpack(pack(read_records(folder)), entry)
+    data, _ = pack_records(folder)
+    unpack(data, entry)
     problems = Counter(issue["code"] for issue in snapshot["issues"])
     row["issues"] = dict(problems)
     row["bytes"] = entry["snapshot"]["bytes"]
@@ -225,8 +226,8 @@ def process(
     started: float,
 ) -> dict:
     lib = Library(history.root / "library")
-    if history.parent:
-        write_json(lib.path, history.read("index.json"))
+    if history.index is not None:
+        write_json(lib.path, history.index)
     rows = history.progress["patches"]
     old = rows.get(patch, {})
     attempts = old.get("attempts", 0) if old.get("source") == SOURCE else 0

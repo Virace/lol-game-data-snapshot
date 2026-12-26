@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from copy import deepcopy
 from pathlib import Path
 
@@ -12,10 +13,23 @@ from lol_game_data_snapshot import refresh
 from lol_game_data_snapshot.cli import main
 from lol_game_data_snapshot.library import Library, find_entry, now
 from lol_game_data_snapshot.pairs import PairResult
-from lol_game_data_snapshot.records import export_records, read_records
+from lol_game_data_snapshot.records import export_records, pack_records
 from lol_game_data_snapshot.snapshot import pack, unpack
 
 SAMPLE = Library(Path(__file__).resolve().parents[1] / "examples/annie")
+
+
+def test_verify_requires_matching_versions_and_offline_rebuild_keeps_index(tmp_path):
+    lib = Library(tmp_path)
+    shutil.copytree(SAMPLE.site, lib.site, ignore=shutil.ignore_patterns("versions.json"))
+    root = ["--root", str(tmp_path)]
+    assert main(["verify", *root]) == 1
+    lib.versions_path.write_bytes(b'{"live":[],"pbe":null}')
+    assert main(["verify", *root]) == 1
+    assert main(["versions", *root]) == 0
+    assert lib.path.read_bytes() == SAMPLE.path.read_bytes()
+    assert lib.versions_path.read_bytes() == SAMPLE.versions_path.read_bytes()
+    assert main(["verify", *root]) == 0
 
 
 def test_compare_two_standalone_files_without_index(tmp_path, capsys):
@@ -43,7 +57,7 @@ def test_fixed_paths_preserve_duplicate_content_and_sorting(tmp_path):
     # 两个位置已独立对照 WPK 描述符，内容相同仍必须可分别定位。
     shared = "db5d0fb401a803840cf72de03bec2c82087ef2411a70136823376d059ca527f8"
     assert [r["id"] for r in records if r["sha256"] == shared] == ["240531218", "519699440"]
-    assert pack(read_records(tmp_path)) == expected
+    assert pack_records(tmp_path)[0] == expected
 
 
 def test_reject_damaged_bytes_and_cross_pair_descriptor():
@@ -67,7 +81,7 @@ def _publish(lib, index, snapshot):
 def test_failed_rescan_keeps_old_package_and_finishes_the_batch(tmp_path, monkeypatch, capsys):
     lib = Library(tmp_path)
     old, new = [SAMPLE.load(item) for item in SAMPLE.read()["live"]]
-    initial = _publish(lib, lib.read(), old)
+    initial = _publish(lib, lib.read_or_empty(), old)
     # 直接从两份已核验的来源开始，模拟第一份重扫期间的读取故障。
     pairs = {s["pair"]["patch"]: s["pair"] for s in (old, new)}
     monkeypatch.setattr(refresh, "discover_archive", lambda **kw: pairs)
@@ -90,7 +104,7 @@ def test_failed_rescan_keeps_old_package_and_finishes_the_batch(tmp_path, monkey
 def test_same_patch_pbe_expires_and_cannot_be_replaced_by_a_late_job(tmp_path):
     lib = Library(tmp_path)
     live = SAMPLE.load(find_entry(SAMPLE.read(), "16.24"))
-    first = _publish(lib, lib.read(), live)
+    first = _publish(lib, lib.read_or_empty(), live)
     # 这里只验证同名补丁的状态机，不代表这两份真实清单在 PBE 投放过。
     preview = deepcopy(live)
     preview["pair"].update(region="PBE1", channel="pbe")
@@ -131,7 +145,7 @@ def test_latest_pending_does_not_fall_back_and_failed_readback_keeps_previous(
 ):
     lib = Library(tmp_path)
     old, new = [SAMPLE.load(item) for item in SAMPLE.read()["live"]]
-    first = _publish(lib, lib.read(), old)
+    first = _publish(lib, lib.read_or_empty(), old)
     pending = _accept(lib, first, new)
     with pytest.raises(ValueError, match="pending"):
         lib.load(find_entry(pending, "latest"))
@@ -150,7 +164,7 @@ def test_latest_pending_does_not_fall_back_and_failed_readback_keeps_previous(
 def test_truncated_index_can_recover_without_destroying_the_valid_backup(tmp_path):
     lib = Library(tmp_path)
     old, new = [SAMPLE.load(item) for item in SAMPLE.read()["live"]]
-    first = _publish(lib, lib.read(), old)
+    first = _publish(lib, lib.read_or_empty(), old)
     latest = _publish(lib, first, new)
     backup = lib.previous.read_bytes()
     lib.path.write_bytes(b'{"revision":4,"live":[')
@@ -158,4 +172,4 @@ def test_truncated_index_can_recover_without_destroying_the_valid_backup(tmp_pat
     assert restored["live"] == first["live"]
     assert restored["revision"] > latest["revision"]
     assert lib.previous.read_bytes() == backup
-    lib.verify(lib.read())
+    lib.verify()

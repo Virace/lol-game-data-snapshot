@@ -95,7 +95,7 @@ def refresh(
         raise ValueError("current releases require online discovery")
     channel = current or "live"
     region = resolve_region(channel, region)
-    index = library.read()
+    index = library.read_or_empty()
     if index["scope"] is not None and index["scope"] != scope:
         raise ValueError("scope differs from this index; use a separate root")
     if channel == "live" and index["live"] and index["live"][0]["pair"]["region"] != region:
@@ -124,7 +124,7 @@ def refresh(
             results.append({"gap": gap})
         return results
 
-    generator = generator_info()
+    generator = None
     results = []
     for patch, candidates in batches.items():
         with store.pair_session():
@@ -171,6 +171,8 @@ def refresh(
                 )
                 reuse = False
                 if not pairs_only:
+                    if generator is None:
+                        generator = generator_info()
                     index, reuse = _analyze(
                         library,
                         store,

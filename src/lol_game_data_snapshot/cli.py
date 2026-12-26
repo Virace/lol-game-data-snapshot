@@ -14,10 +14,10 @@ from .compare import compare_snapshots, timeline
 from .discovery import discover_archive
 from .library import Library, entries, find_entry
 from .pairs import READ_ERRORS, candidates_for_ids, select_pair
-from .records import export_records, read_records
+from .records import export_records, pack_records
 from .refresh import refresh
 from .server import open_server
-from .snapshot import DIGEST, descriptor, pack, scope_for, unpack
+from .snapshot import DIGEST, scope_for, unpack
 from .sources import ManifestStore
 from .storage import encode, write_atomic, write_json
 
@@ -207,10 +207,9 @@ def _compare(args: argparse.Namespace, lib: Library) -> None:
 
 def _run(args: argparse.Namespace) -> int:
     if args.command == "pack":
-        snapshot = read_records(args.directory)
-        data = pack(snapshot)
+        data, description = pack_records(args.directory)
         write_atomic(args.output, data)
-        _emit(descriptor(data, snapshot["scope"]["language"], snapshot["rulesRevision"]))
+        _emit(description)
         return 0
 
     lib = Library(args.root)
@@ -224,10 +223,9 @@ def _run(args: argparse.Namespace) -> int:
         snapshot = _package(args.package, args.sha256)
         _emit({key: snapshot[key] for key in ("pair", "scope", "coverage")})
     elif args.command == "verify":
-        if args.sha256 or not lib.path.is_file():
-            raise ValueError("provide an existing library or a package path")
-        index = lib.read()
-        lib.verify(index)
+        if args.sha256 is not None:
+            raise ValueError("--sha256 requires a package path")
+        index = lib.verify()
         _emit(
             {
                 "revision": index["revision"],
@@ -261,6 +259,6 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return _run(args)
-    except (*READ_ERRORS, LookupError, TypeError, EOFError) as exc:
+    except (*READ_ERRORS, LookupError, TypeError, AttributeError, EOFError) as exc:
         LOGGER.error("%s", exc)
         return 1

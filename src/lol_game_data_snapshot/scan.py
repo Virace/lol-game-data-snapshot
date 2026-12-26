@@ -19,7 +19,7 @@ from .catalog import prime_aliases, read_catalog
 from .media import confirm_preloads, parse_container
 from .pairs import inspect_build, validate_pair
 from .references import read_declarations, resolve_references
-from .snapshot import canonical, measure
+from .snapshot import measure
 from .sources import ManifestStore, open_wad
 from .storage import RULES_REVISION, SCHEMA_VERSION, Cache, encode, write_atomic
 
@@ -345,4 +345,4 @@ def build_snapshot(
         "issues": issues,
     }
     snapshot["coverage"] = measure(snapshot)
-    return canonical(snapshot)
+    return snapshot

@@ -169,18 +169,6 @@ def inspect_build(manifest: Manifest, side: str, manifest_id: str) -> str:
     return normalize_build(version.normalized_build)
 
 
-def verify_pair(pair: dict[str, Any], opener: ManifestOpener) -> None:
-    validate_pair(pair)
-    for side in SIDES:
-        item = pair[side]
-        try:
-            with opener(item["id"]) as manifest:
-                if inspect_build(manifest, side, item["id"]) != item["build"]:
-                    raise PairError("build mismatch")
-        except READ_ERRORS as exc:
-            raise PairError(f"{side}: {failure_reason(exc)}") from exc
-
-
 def version_key(version: str) -> tuple[int, ...]:
     return tuple(map(int, version.split(".")))
 

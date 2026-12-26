@@ -23,6 +23,7 @@ function checkEntry(entry, channel, scope) {
     (channel === "pbe" ? pair.region === "PBE1" : !pair.region.startsWith("PBE")), "Wrong region");
   check(typeof pair.patch === "string" && /^\d+\.\d+$/.test(pair.patch), "Invalid patch");
   check(scope && same(entry.scope, scope), "Wrong scope");
+  check([1, 2].includes(entry.rulesRevision), "Unsupported rules");
   const status = entry.coverage.status;
   check(["pending", "failed", "unavailable", "partial", "ready"].includes(status) &&
     (["partial", "ready"].includes(status) === Boolean(entry.snapshot)), "Bad analysis status");

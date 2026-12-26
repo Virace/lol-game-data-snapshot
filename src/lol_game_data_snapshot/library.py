@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .pairs import normalize_patch, validate_pair, version_key
-from .snapshot import DIGEST, descriptor, pack, scope_for, unpack
+from .snapshot import DIGEST, descriptor, pack, scope_for, unpack, validate_rules
 from .storage import RULES_REVISION, SCHEMA_VERSION, encode, write_atomic, write_json
 
 PREFIX = "/audio-data/v1/"
@@ -46,6 +46,14 @@ def versions_for(index: dict) -> dict:
     }
 
 
+def read_versions(path: Path, index: dict) -> bytes:
+    """核对实际交付文件，返回同一次读取的字节供 HTTP 响应使用。"""
+    data = path.read_bytes()
+    if json.loads(data.decode("utf-8")) != versions_for(index):
+        raise ValueError("versions.json disagrees with index.json")
+    return data
+
+
 def find_entry(index: dict, selector: str) -> dict:
     if selector == "pbe":
         item = index["pbe"]
@@ -61,7 +69,8 @@ def find_entry(index: dict, selector: str) -> dict:
 
 def validate_index(index: dict) -> None:
     if (
-        index["schemaVersion"] != SCHEMA_VERSION
+        type(index["schemaVersion"]) is not int
+        or index["schemaVersion"] != SCHEMA_VERSION
         or type(index["revision"]) is not int
         or index["revision"] < 0
         or not isinstance(index["live"], list)
@@ -91,10 +100,9 @@ def validate_index(index: dict) -> None:
             or not item["discoveredAt"]
             or not item["verifiedAt"]
             or type(item["stale"]) is not bool
-            or type(item["rulesRevision"]) is not int
-            or item["rulesRevision"] < 1
         ):
             raise ValueError("invalid pair verification or scope")
+        validate_rules(item["rulesRevision"])
         status = item["coverage"]["status"]
         if status not in AVAILABLE | {"pending", "unavailable", "failed"}:
             raise ValueError("invalid analysis status")
@@ -110,10 +118,18 @@ def validate_index(index: dict) -> None:
                 or type(obj["bytes"]) is not int
                 or obj["bytes"] <= 0
                 or obj["url"] != f"{PREFIX}snapshots/{digest}/{scope['language']}.json.gz"
+                or type(obj["schemaVersion"]) is not int
                 or obj["schemaVersion"] != SCHEMA_VERSION
+                or type(obj["rulesRevision"]) is not int
                 or obj["rulesRevision"] != item["rulesRevision"]
             ):
                 raise ValueError("invalid snapshot descriptor")
+
+
+def read_index(path: Path) -> dict:
+    index = json.loads(path.read_bytes())
+    validate_index(index)
+    return index
 
 
 @contextmanager
@@ -142,7 +158,13 @@ class Library:
         self.previous = root / "previous-index.json"
 
     def read(self) -> dict:
-        if not self.path.exists():
+        return read_index(self.path)
+
+    def read_or_empty(self) -> dict:
+        """只有首次写入可以从空目录开始。"""
+        try:
+            return self.read()
+        except FileNotFoundError:
             return {
                 "schemaVersion": SCHEMA_VERSION,
                 "revision": 0,
@@ -151,9 +173,6 @@ class Library:
                 "pbe": None,
                 "gaps": [],
             }
-        index = json.loads(self.path.read_bytes())
-        validate_index(index)
-        return index
 
     def load(self, item: dict) -> dict:
         if "snapshot" not in item:
@@ -168,18 +187,15 @@ class Library:
         return self.path.parent / "snapshots" / digest / f"{language}.json.gz"
 
     def _verify_packages(self, index: dict) -> None:
-        validate_index(index)
         for item in entries(index):
             if "snapshot" in item:
                 self.load(item)
 
-    def verify(self, index: dict) -> None:
+    def verify(self) -> dict:
+        index = self.read()
+        read_versions(self.versions_path, index)
         self._verify_packages(index)
-        # 兼容尚未生成选版文件的旧库。回滚时只核验备份目录及其包。
-        if not self.versions_path.exists():
-            return
-        if json.loads(self.versions_path.read_bytes()) != versions_for(index):
-            raise ValueError("versions.json disagrees with index.json")
+        return index
 
     def _write_versions(self, index: dict) -> dict:
         versions = versions_for(index)
@@ -206,7 +222,7 @@ class Library:
         new["revision"] = old["revision"] + 1
         validate_index(new)
         with _lock(self.root / "index.lock"):
-            if self.read() != old:
+            if self.read_or_empty() != old:
                 raise ValueError(
                     "index changed while this job was running; retry with a fresh index"
                 )
@@ -226,7 +242,7 @@ class Library:
     def rollback(self) -> dict:
         """当前目录截断或丢包时也可恢复，坏目录不能覆盖可用备份。"""
         with _lock(self.root / "index.lock"):
-            previous = json.loads(self.previous.read_bytes())
+            previous = read_index(self.previous)
             self._verify_packages(previous)
             revision = previous["revision"]
             try:
@@ -326,18 +342,24 @@ class Library:
             item["coverage"] = {"status": "failed"}
             item["error"] = error or "analysis failed"
         else:
-            if snapshot["pair"] != pair or snapshot["scope"] != item["scope"]:
+            if (
+                snapshot["pair"] != pair
+                or snapshot["scope"] != item["scope"]
+                or snapshot["rulesRevision"] != item["rulesRevision"]
+            ):
                 raise ValueError("unexpected analysis source")
             item["coverage"] = snapshot["coverage"]
             if item["coverage"]["status"] in AVAILABLE:
                 data = pack(snapshot)
-                item["snapshot"] = descriptor(data, item["scope"]["language"])
+                item["snapshot"] = descriptor(
+                    data, item["scope"]["language"], item["rulesRevision"]
+                )
                 path = self.object_path(item)
                 if not path.exists() or path.read_bytes() != data:
                     write_atomic(path, data)
                 self.load(item)
             else:
-                item["issues"] = snapshot["issues"]
+                item["issues"] = sorted(snapshot["issues"], key=encode)
         if prior and prior == item.get("snapshot"):
             return old
         if prior and "snapshot" not in item:

@@ -159,14 +159,16 @@ def _check_media(containers: list[dict], directory: Counter) -> None:
                 raise ValueError("invalid WEM digest")
 
 
+def validate_rules(rules: int) -> None:
+    if type(rules) is not int or rules not in (1, RULES_REVISION):
+        raise ValueError("unsupported rules revision")
+
+
 def validate_snapshot(snapshot: dict) -> None:
     """验证身份、范围、多重集、引用和统计，不据目录或原件摘要推断试听结果。"""
-    if (
-        snapshot["schemaVersion"] != SCHEMA_VERSION
-        or type(snapshot["rulesRevision"]) is not int
-        or snapshot["rulesRevision"] not in (1, RULES_REVISION)
-    ):
-        raise ValueError("unsupported schema or rules revision")
+    if type(snapshot["schemaVersion"]) is not int or snapshot["schemaVersion"] != SCHEMA_VERSION:
+        raise ValueError("unsupported snapshot schema")
+    validate_rules(snapshot["rulesRevision"])
     validate_pair(snapshot["pair"])
     scope = snapshot["scope"]
     language = scope["language"]
@@ -227,7 +229,7 @@ def pack(snapshot: dict) -> bytes:
     return compress(encode(canonical(snapshot)) + b"\n")
 
 
-def descriptor(data: bytes, language: str, rules_revision: int = RULES_REVISION) -> dict:
+def descriptor(data: bytes, language: str, rules_revision: int) -> dict:
     digest = sha256(data).hexdigest()
     return {
         "url": f"/audio-data/v1/snapshots/{digest}/{language}.json.gz",

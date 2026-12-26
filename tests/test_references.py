@@ -26,7 +26,7 @@ def skin(number, *paths):
 def resolve(skins, hashes, champion=ANNIE, language="zh_CN"):
     return resolve_references(
         {"skins": skins, "issues": []},
-        champion,
+        [champion],
         ARCHIVE.replace("zh_CN", language),
         hashes,
         language,

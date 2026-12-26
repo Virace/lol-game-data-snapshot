@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from time import time
 from urllib.parse import urlsplit
 
-from .library import PREFIX, Library, entries, validate_index, versions_for
+from .library import PREFIX, Library, entries, read_index, read_versions
 from .storage import encode
 
 
@@ -20,8 +19,7 @@ def _published(library: Library, index: dict, path: str) -> dict | None:
             return item
     # 已读取旧目录的会话有一段时间取回原对象，旧目录本身不提供浏览入口。
     if library.previous.is_file() and time() - library.previous.stat().st_mtime < 900:
-        previous = json.loads(library.previous.read_bytes())
-        validate_index(previous)
+        previous = read_index(library.previous)
         for item in entries(previous):
             if item.get("snapshot", {}).get("url") == path:
                 return item
@@ -41,8 +39,11 @@ def open_server(library: Library, port: int) -> ThreadingHTTPServer:
             try:
                 index = library.read()
                 if index["revision"] and path in (PREFIX + "index.json", PREFIX + "versions.json"):
-                    document = index if path == PREFIX + "index.json" else versions_for(index)
-                    payload = encode(document) + b"\n"
+                    payload = (
+                        read_versions(library.versions_path, index)
+                        if path == PREFIX + "versions.json"
+                        else encode(index) + b"\n"
+                    )
                     mime = "application/json; charset=utf-8"
                     policy = "no-cache"
                 else:
@@ -56,7 +57,7 @@ def open_server(library: Library, port: int) -> ThreadingHTTPServer:
                         raise ValueError("damaged snapshot")
                     mime = "application/gzip"
                     policy = "public, max-age=31536000, immutable"
-            except (ValueError, OSError, LookupError, TypeError):
+            except (ValueError, OSError, LookupError, TypeError, AttributeError):
                 self.send_error(503, "Object unavailable")
                 return
             etag = f'"{sha256(payload).hexdigest()}"'
