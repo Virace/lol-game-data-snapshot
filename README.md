@@ -24,6 +24,12 @@ uv run --locked lol-game-data-snapshot compare 10.11 16.24 --root examples/annie
 
 运行数据默认保存在忽略跟踪的 `.audio-history/`。各子命令接受 `--help`。相同 `--root` 使用相同语言、英雄范围和正式服地区。样本目录供只读使用。
 
+### 接入游戏版本列表
+
+LAU 和 Web 后端共用 [versions.json](https://lauw.oogoo.top/audio-data/v1/versions.json)。本机后端请求完整的 HTTPS 地址，线上 WASM 后端同源读取 `/audio-data/v1/versions.json`。工作台展示当前后端提供的候选。站点根目录的 `/versions.json` 记录网站装配版本。
+
+选版只需要这一个 JSON。每个补丁给出 GAME、LCU 双 ID，实际构建和配音由后端在检测时确认。见[字段与缓存](docs/audio-data-v1.md#工作台选版表)和[独立更新与回读](docs/actions-history.md#发布游戏版本列表)。
+
 ### 只生成选版表
 
 LAU 和 Web 两个后端共用的选版数据是 [`versions.json`](examples/annie/site/audio-data/v1/versions.json)。下面两次刷新共用一个独立目录，仅核验清单对及构建，不扫描英雄语音。

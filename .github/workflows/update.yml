@@ -1,13 +1,15 @@
 name: Audio history
-run-name: "${{ inputs.task }} · ${{ inputs.first }} – ${{ inputs.last }} · batch ${{ inputs.batch }}"
+run-name: "${{ inputs.task || 'live-pairs' }} · ${{ inputs.first || 'NA1' }} – ${{ inputs.last || 'current' }} · batch ${{ inputs.batch || '1' }}"
 
 on:
+  schedule:
+    - cron: "37 */6 * * *"
   workflow_dispatch:
     inputs:
       task:
         description: Verify, check pairs, scan the archive or refresh the current release
         type: choice
-        options: [verify, discover, backfill, retry, live, pbe]
+        options: [verify, discover, backfill, retry, live, live-pairs, pbe]
         default: verify
       first:
         description: First archived patch, inclusive
@@ -36,6 +38,8 @@ on:
 
 concurrency:
   group: audio-history-${{ inputs.task == 'verify' && 'check' || 'writer' }}
+  # 定时核验不能挤掉已排队的历史回填接力。
+  queue: max
   cancel-in-progress: false
 
 permissions:
@@ -54,17 +58,28 @@ jobs:
     needs: discover
     if: >-
       !cancelled() && inputs.task != 'verify' &&
+      (github.event_name != 'schedule' || vars.VERSIONS_AUTO == 'true') &&
       (needs.discover.result == 'success' || needs.discover.result == 'skipped') &&
       (inputs.expected_sha == '' || inputs.expected_sha == github.sha)
     permissions:
       contents: write
     uses: ./.github/workflows/backfill.yml
     with:
-      task: ${{ inputs.task }}
+      task: ${{ inputs.task || 'live-pairs' }}
       first: ${{ inputs.first }}
       last: ${{ inputs.last }}
-      batch: ${{ inputs.batch }}
-      pause: ${{ inputs.pause }}
+      batch: ${{ inputs.batch || '1' }}
+      pause: ${{ inputs.pause || false }}
+
+  versions:
+    needs: history
+    if: >-
+      !cancelled() && needs.history.result == 'success' &&
+      inputs.task != 'pbe' && vars.VERSIONS_AUTO == 'true' &&
+      github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/versions.yml
+    with:
+      publish: true
 
   next:
     needs: history

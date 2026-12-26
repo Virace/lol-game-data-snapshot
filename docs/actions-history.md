@@ -9,6 +9,7 @@
 | `backfill` | 从固定归档中选取待处理补丁，逐版核验并生成中文全英雄快照 | 正式服数据、目录、进度和相邻比较 |
 | `retry` | 指定单个补丁，重新核验和组装 | 与回填相同 |
 | `live` | 当前 NA1 Windows 投放 | 正式服数据与目录 |
+| `live-pairs` | 只核对当前 NA1 Windows 清单对，跳过未变化的有效对 | 变化时更新 `state`，不生成语音包 |
 | `pbe` | PBE1 当前投放与已采集的最新正式服比较 | 运行摘要和保留一天的 `audio-preview` 预览包，不写 Git 历史 |
 
 ## 启动与恢复
@@ -33,6 +34,36 @@ gh api 'repos/Virace/lol-game-data-snapshot/contents/progress.json?ref=state' -H
 ## 判断结果
 
 工作流成功表示已完成本次调度、保存了结果或交接了断点。查看 `index.json` 的 `coverage.media` 对照目录项数、取得的容器数、完整媒体数和未知媒体数。皮肤与容器归属另看 `coverage.issues` 以及对应数据提交中的 `audio/zh_CN/issues.jsonl`。有完整媒体但缺少皮肤证据时仍会得到 `partial`，比较时遵守[未决项规则](audio-data-v1.md#比较规则)。
+
+## 发布游戏版本列表
+
+独立静态 Worker `lau-data` 通过 `lauw.oogoo.top/audio-data/v1/*` 提供[选版表](https://lauw.oogoo.top/audio-data/v1/versions.json)。工作台和 WASM 仍由 `lauw` 部署。两个 Worker 各自更新，根目录 `/versions.json` 只记录站点装配信息。此处不公开完整索引、PBE 历史或语音包。
+
+### 本地准备和回读
+
+从同一个 `state` 提交取两个文件。以下 PowerShell 命令只读取远端，在本地准备静态目录。需已安装本仓依赖和 GitHub CLI。
+
+```powershell
+$ref = gh api repos/Virace/lol-game-data-snapshot/branches/state --jq .commit.sha
+if ($LASTEXITCODE -or $ref -notmatch '^[0-9a-f]{40}$') { throw '无法固定 state' }
+$dir = ".tmp/versions-worker/$ref"
+New-Item -ItemType Directory -Path $dir -Force | Out-Null
+foreach ($file in 'index.json', 'versions.json') {
+    Invoke-WebRequest "https://raw.githubusercontent.com/Virace/lol-game-data-snapshot/$ref/$file" -OutFile "$dir/$file"
+}
+uv run --locked python scripts/version_site.py prepare $dir --compare
+if ($LASTEXITCODE) { throw '准备失败' }
+uv run --locked python scripts/version_site.py check
+```
+
+`prepare` 离线核对实际表和同修订索引，只向 `.tmp/versions-worker/site/` 写选版表与 `_headers`。加 `--compare` 读取公网并报告字节是否变化。加 `--pbe` 在线核验 PBE1 当前双清单，仅合入本次产物，预览缺失或核验失败时输出 null。`check` 要求公网与本次产物一致，核对 GET、HEAD 和条件 304。尚未发布的变化会导致此检查失败。
+
+### 更新与回退
+
+- [版本表工作流](../.github/workflows/versions.yml)默认只比对。启用发布前，在快照仓 `production` 环境设置 `CLOUDFLARE_ACCOUNT_ID` 变量和 `CLOUDFLARE_API_TOKEN` 密钥，使用限于 `lau-data` 的部署权限，限制为 `main`。首次路由由[独立配置](../deploy/versions/wrangler.jsonc)维护。日常发布使用 Wrangler 4.177.0 的 `versions upload` 与 `versions deploy`，不修改路由、DNS 或主站。
+- 包含新版工作流的代码进入默认分支后，在 `main` 上手动选择 `publish=true` 可发布现有 `state`。采用仓库变量 `VERSIONS_PBE=true` 才检查当前预览，默认 `pbe: null`。可选预览准备超过 5 分钟时，工作流改用空预览重新准备。内容相同跳过上传。切换版本前再次检查代码和数据提交，变化时须以最新提交重新运行。
+- 仓库变量 `VERSIONS_AUTO=true` 开启每 6 小时的 `live-pairs` 和 `main` 上正式服采集成功后的发布。清单对变化先登记 `pending`，语音分析另行运行。当前投放与历史归档双 ID、构建相同且规则一致时保留原快照来源。未取得当前补丁时停止本轮，能确定补丁的缺侧登记缺口、排除过期行。已知补丁的清单修订也会反映在表中。
+- 回读失败时先检查运行记录中的 state、内容摘要及 Worker 部署版本。需要回退时先暂停自动发布，获准后只回退 `lau-data` 到上次核验通过且预览仍有效的版本。预览已失效时用核验过的正式服数据重发空预览。按对应修订重新 `check` 并核对主站根清单。
 
 ## 从 Git 数据提交回读
 

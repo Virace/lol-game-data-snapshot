@@ -297,6 +297,20 @@ class Library:
         previous = next((e for e in entries(old) if _same_slot(e["pair"], pair)), None)
         if previous and pair["channel"] == "live" and _older_build(pair, previous["pair"]):
             raise RetainedEntryError("refusing to replace a verified patch with an older build")
+        # 当前投放与归档可指向同一对。保留快照内的来源证据，避免仅 URL 变化就摘掉包。
+        if (
+            current
+            and previous
+            and "snapshot" in previous
+            and previous["rulesRevision"] == RULES_REVISION
+            and pair["channel"] == "live"
+            and all(
+                pair[side][key] == previous["pair"][side][key]
+                for side in ("game", "lcu")
+                for key in ("id", "build")
+            )
+        ):
+            pair = previous["pair"]
         same = previous and previous["pair"] == pair and previous["rulesRevision"] == RULES_REVISION
         item = (
             deepcopy(previous)

@@ -21,7 +21,7 @@ from lol_game_data_snapshot.discovery import (
     discover_current,
 )
 from lol_game_data_snapshot.library import Library, find_entry, now
-from lol_game_data_snapshot.pairs import normalize_patch, version_key
+from lol_game_data_snapshot.pairs import normalize_patch, select_pair, version_key
 from lol_game_data_snapshot.records import export_records, pack_records
 from lol_game_data_snapshot.refresh import refresh
 from lol_game_data_snapshot.scan import ScanCheckpoint
@@ -127,22 +127,67 @@ def queue(history: History, patches: list[str], *, pairs_only: bool) -> list[str
     return running + pending + retry
 
 
-def unchanged_live(history: History, current: list, patch: str) -> bool:
+def unchanged_live(
+    history: History, current: list, patch: str, *, pairs_only: bool = False
+) -> bool:
     if history.index is None:
         return False
     entry = next((e for e in history.index["live"] if e["pair"]["patch"] == patch), None)
     return bool(
         entry
-        and "snapshot" in entry
+        and (pairs_only or "snapshot" in entry)
         and not entry["stale"]
         and entry["rulesRevision"] == RULES_REVISION
         and entry["scope"] == SCOPE
-        and not history.progress["patches"][patch].get("retry")
+        and (pairs_only or not history.progress["patches"][patch].get("retry"))
         and all(
             {c.id for c in current if c.side == side} == {entry["pair"][side]["id"]}
             for side in ("game", "lcu")
         )
+        and all(not c.build or c.build == entry["pair"][c.side]["build"] for c in current)
     )
+
+
+def refresh_live_pairs(history: History, cache: Path) -> None:
+    """只处理当前投放。固定历史归档可能还没有这个补丁。"""
+    index = history.index
+    if not index or not index["live"] or index["live"][-1]["pair"]["region"] != "NA1":
+        raise ValueError("missing NA1 live history")
+    started = now()
+    current = discover_current()
+    builds = [c.patch for c in current if c.side == "game" and c.patch]
+    if not builds:
+        raise ValueError("missing current GAME patch")
+    patch = max(builds, key=version_key)
+    if version_key(patch) < version_key(index["live"][-1]["pair"]["patch"]):
+        raise ValueError("refusing an older current patch")
+    if unchanged_live(history, current, patch, pairs_only=True):
+        summary(f"Current verified live pair {patch} is unchanged.")
+        return
+
+    store = ManifestStore(cache)
+    with store.pair_session():
+        result = select_pair(current, store.open, patch=patch)
+    lib = Library(history.root / "library")
+    write_json(lib.path, index)
+    if result.gap:
+        updated = lib.gap(index, result.gap)
+        row = {"status": "gap", "reason": result.gap["reason"], "retry": True}
+        print(f"::warning::{patch} {result.gap['side']} {row['reason']}")
+    else:
+        updated = lib.accept(
+            index, result.pair, SCOPE, discovered_at=started, failures=result.failures, current=True
+        )
+        row = {"status": find_entry(updated, patch)["coverage"]["status"], "retry": False}
+    history.progress["patches"][patch] = {
+        **row,
+        "source": SOURCE,
+        "run": os.environ["GITHUB_RUN_ID"],
+        "started": started,
+        "attempts": 0,
+    }
+    history.save(updated, f"chore(state): 核验当前正式服 {patch} 清单对")
+    summary(f"Live {patch}: {row['status']}. Manifest reads: {dict(store.stats)}")
 
 
 def refresh_timeline(history: History, index: dict, snapshot: dict, patches: list[str]) -> None:
@@ -318,7 +363,8 @@ def run() -> bool:
     task = os.environ["HISTORY_TASK"]
     first, last = os.environ["FIRST"], os.environ["LAST"]
     batch = int(os.environ["BATCH_SIZE"])
-    if not 1 <= batch <= 156 or task not in {"backfill", "retry", "discover", "live", "pbe"}:
+    tasks = {"backfill", "retry", "discover", "live", "pbe", "live-pairs"}
+    if not 1 <= batch <= 156 or task not in tasks:
         raise ValueError("invalid batch or task")
     if task == "retry" and first != last:
         raise ValueError("explicit retry requires a single patch")
@@ -326,6 +372,11 @@ def run() -> bool:
     cache = scratch / "history-facts"
     remote = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}.git"
     start = time.monotonic()
+    if task == "live-pairs":
+        with tempfile.TemporaryDirectory(prefix="pairs-", dir=scratch) as path:
+            root = Path(path)
+            refresh_live_pairs(History(root, remote, state_only=True), root / "cache")
+        return False
     if task == "pbe":
         with tempfile.TemporaryDirectory(prefix="preview-", dir=scratch) as path:
             try:

@@ -19,7 +19,7 @@ FORMAT = "lol-game-data-snapshot/history-v1"
 
 
 class History:
-    def __init__(self, root: Path, remote: str):
+    def __init__(self, root: Path, remote: str, *, state_only: bool = False):
         self.root = root
         self.git_dir = root / "git"
         self.state = root / "state"
@@ -33,7 +33,9 @@ class History:
         if heads:
             if not self.parent:
                 raise ValueError("data exists without state")
-            self.git("fetch", "--quiet", "--depth=1", "--no-tags", remote, *heads.values())
+            # 供表不会创建 data 提交，无需下载其父提交的整棵数据树。
+            targets = [self.parent] if state_only else list(heads.values())
+            self.git("fetch", "--quiet", "--depth=1", "--no-tags", remote, *targets)
             self.checkout(self.parent, self.state)
             self.progress = self.read("progress.json")
             if self.progress.get("format") != FORMAT or self.progress["dataHead"] != self.data_head:

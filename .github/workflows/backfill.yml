@@ -44,7 +44,7 @@ jobs:
           enable-cache: false
       - run: uv sync --locked --no-dev
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: inputs.task != 'discover'
+        if: inputs.task != 'discover' && inputs.task != 'live-pairs'
         with:
           path: ${{ runner.temp }}/history-facts
           key: audio-facts-v2-${{ github.run_id }}-${{ github.run_attempt }}
@@ -71,7 +71,7 @@ jobs:
           compression-level: 0
           if-no-files-found: error
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: inputs.task != 'pbe' && inputs.task != 'discover'
+        if: inputs.task != 'pbe' && inputs.task != 'discover' && inputs.task != 'live-pairs'
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/history-facts
