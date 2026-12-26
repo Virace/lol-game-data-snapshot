@@ -16,9 +16,9 @@ from league_tools.formats.wad.parser import WADSection
 from riotmanifest import File, Manifest, ManifestError
 
 from .catalog import prime_aliases, read_catalog
-from .media import confirm_preloads, parse_container
+from .media import confirm_preloads, is_short_record, parse_container
 from .pairs import inspect_build, validate_pair
-from .references import read_declarations, resolve_references
+from .references import annotate_bank_copies, read_declarations, resolve_references
 from .snapshot import measure
 from .sources import ManifestStore, open_wad
 from .storage import RULES_REVISION, SCHEMA_VERSION, Cache, encode, write_atomic
@@ -62,6 +62,15 @@ def _signature(row: WADSection) -> dict:
     }
 
 
+def _cacheable(container: dict) -> bool:
+    # 短段的实读摘要和 RIFF 长度属于容器。缓存时仍为 unknown，预读归属每版重判。
+    return not container.get("issues") and all(
+        row["state"] == "complete"
+        or (container["kind"] == "bnk" and row["sha256"] is not None and is_short_record(row))
+        for row in container["media"]
+    )
+
+
 def _read_container(file: File, wad: WAD, row: WADSection, cache: Cache, stats: Counter) -> dict:
     key = _entry_key(file, row)
     if key:
@@ -79,7 +88,7 @@ def _read_container(file: File, wad: WAD, row: WADSection, cache: Cache, stats: 
     if not result or result["sha256"] != digest:
         result = parse_container(data)
         stats["parsedContainers"] += 1
-        if not result.get("issues") and all(r["state"] == "complete" for r in result["media"]):
+        if _cacheable(result):
             cache.put("containers", digest, result)
         else:
             return result
@@ -150,9 +159,7 @@ class _Archive:
             self.entries
             and len(self.entries) == len(self.containers)
             and all(
-                e["checksum"] not in (None, "0000000000000000")
-                and not c.get("issues")
-                and all(m["state"] == "complete" for m in c["media"])
+                e["checksum"] not in (None, "0000000000000000") and _cacheable(c)
                 for e, c in zip(self.entries, self.containers, strict=True)
             )
         ):
@@ -167,15 +174,15 @@ class _Archive:
             self.issues.append({"code": "missing-localized-wad", "alias": self.alias})
             return
         name = self.voice.name
-        if not self.champions:
-            self.issues.append({"code": "unknown-champion", "archive": name, "alias": self.alias})
         try:
             declarations = self._declarations(cache, game_dir)
         except _READ_ERRORS as exc:
             self.issues.append(_failure("unreadable-base-wad", self.base.name, exc))
             declarations = {"skins": [], "issues": []}
+        empty_archive = False
         try:
             self._scan_voice(cache, game_dir)
+            empty_archive = not self.entries
         except _READ_ERRORS as exc:
             self.issues.append(_failure("unreadable-localized-wad", name, exc))
         self.references, issues = resolve_references(
@@ -185,6 +192,11 @@ class _Archive:
             (int(e["pathHash"], 16) for e in self.entries),
             language,
         )
+        if not self.champions:
+            issues.append({"code": "unknown-champion", "archive": name, "alias": self.alias})
+        if empty_archive:
+            for issue in issues:
+                issue["emptyArchive"] = True
         self.issues.extend(issues)
         self.containers = confirm_preloads(self.containers, self.references)
         matched = {r["pathHash"] for r in self.references if r["skinId"] is not None}
@@ -344,5 +356,7 @@ def build_snapshot(
         "containers": [c for a in scans for c in a.containers],
         "issues": issues,
     }
+    # 同一归档可能在不同范围内复用。跨包证据须在恢复所有断点后重新核对。
+    annotate_bank_copies(snapshot)
     snapshot["coverage"] = measure(snapshot)
     return snapshot

@@ -1,5 +1,6 @@
 // 同源读取示例。浏览器可直接 import，Node 24+ 也能从命令行验证本机样本。
 const prefix = "/audio-data/v1/";
+const supportedRules = new Set([1, 2, 3]);
 
 function check(ok, message) {
   if (!ok) throw new Error(message);
@@ -23,7 +24,7 @@ function checkEntry(entry, channel, scope) {
     (channel === "pbe" ? pair.region === "PBE1" : !pair.region.startsWith("PBE")), "Wrong region");
   check(typeof pair.patch === "string" && /^\d+\.\d+$/.test(pair.patch), "Invalid patch");
   check(scope && same(entry.scope, scope), "Wrong scope");
-  check([1, 2].includes(entry.rulesRevision), "Unsupported rules");
+  check(supportedRules.has(entry.rulesRevision), "Unsupported rules");
   const status = entry.coverage.status;
   check(["pending", "failed", "unavailable", "partial", "ready"].includes(status) &&
     (["partial", "ready"].includes(status) === Boolean(entry.snapshot)), "Bad analysis status");
@@ -80,7 +81,7 @@ export async function readSnapshot(entry, origin = location.origin) {
   const obj = entry.snapshot;
   check(obj && ["ready", "partial"].includes(entry.coverage.status),
     "Analysis: " + entry.coverage.status);
-  check(obj.schemaVersion === 1 && [1, 2].includes(obj.rulesRevision) &&
+  check(obj.schemaVersion === 1 && supportedRules.has(obj.rulesRevision) &&
     obj.rulesRevision === entry.rulesRevision,
     "Unsupported snapshot");
   const language = entry.scope.language;

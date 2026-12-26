@@ -1,8 +1,8 @@
-"""只验证归属与路径决策。目录哈希来自 10.11 和 16.24 的 Annie 中文包。"""
+"""验证归属与路径决策。目录哈希取自对应补丁的中文包。"""
 
 import pytest
 
-from lol_game_data_snapshot.references import resolve_references
+from lol_game_data_snapshot.references import annotate_bank_copies, resolve_references
 
 ARCHIVE = "DATA/FINAL/Champions/Annie.zh_CN.wad.client"
 BASE = "ASSETS/Sounds/Wwise2016/VO/en_US/Characters/Annie/Skins/Base/Annie_Base_VO_"
@@ -75,3 +75,40 @@ def test_shared_bank_keeps_chroma_and_unmapped_bin_without_fabricating_a_skin():
     assert [ref["skinId"] for ref in refs] == [1013, 1014, None]
     assert {ref["path"] for ref in refs} == {WPK}
     assert [issue["code"] for issue in issues] == ["unknown-skin"]
+
+
+def test_same_path_requires_identical_bank_and_never_transfers_ownership():
+    # 15.17 的两个 WAD 都有这份事件库。只有 Lux 的皮肤 99007 声明了它。
+    lux = "DATA/FINAL/Champions/Lux.zh_CN.wad.client"
+    ruby = "DATA/FINAL/Champions/Ruby_Lux.zh_CN.wad.client"
+    entry = {"pathHash": "5FFFEB36EA997C73"}
+    bank = {
+        **entry,
+        "kind": "bnk",
+        "length": 79549,
+        "sha256": "1bdd604fea85d9c9349dc9f89d64b3c0edabcc1ca3c921785a16f79275eebc1c",
+    }
+    ref = {
+        **entry,
+        "archive": lux,
+        "championId": 99,
+        "skinId": 99007,
+        "category": "Lux_Skin07_VO",
+        "role": "events",
+        "path": "ASSETS/Sounds/Wwise2016/VO/en_US/Characters/Lux/Skins/Skin07/Lux_Skin07_VO_events.bnk",
+    }
+    issue = {"code": "unassigned-container", "archive": ruby, **entry}
+    snapshot = {
+        "archives": [{"path": name, "entries": [entry]} for name in (lux, ruby)],
+        "containers": [{**bank, "archive": name} for name in (lux, ruby)],
+        "references": [ref.copy()],
+        "issues": [issue.copy()],
+    }
+    annotate_bank_copies(snapshot)
+    (match,) = snapshot["issues"][0]["matchingBanks"]
+    assert (match["archive"], match["skinIds"]) == (lux, [99007])
+    assert snapshot["references"] == [ref]
+    snapshot["issues"] = [issue.copy()]
+    snapshot["containers"][1]["sha256"] = "0" * 64
+    annotate_bank_copies(snapshot)
+    assert snapshot["issues"] == [issue]

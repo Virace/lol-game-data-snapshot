@@ -82,7 +82,7 @@ console.log(left.pair.game.id, right.pair.lcu.id);
 
 - `pair` 包含 `channel`（`live` 或 `pbe`）、`platform`（`windows`）、`region`、`patch`、`game` 和 `lcu`。两侧各有 `id, build, sources`。ID 为 16 位大写十六进制字符串，前导零有效。`build` 为三段数字字符串，LCU 四段版本的末段补齐四位后并入第三段。两侧主次版本相同，修订可不同。`sources` 保存去重后的投放或归档记录及清单 URL，仅供追溯。
 - `verification` 固定为 `verified`。`discoveredAt, verifiedAt` 是 UTC 时间。`failures` 保留选择期间已知的失败候选。`stale: true` 表示刷新失败后仍指向上一次核验过的来源，应展示原核验时间。新对通过核验后，即使尚未完成分析也要切换来源并移除旧包地址。
-- `scope` 与目录一致。`rulesRevision` 表示事实提取与判定规则，当前为 2。规则 1 的旧包仍可读取和重建，仅允许比较规则相同的两端。切换规则后需重新生成目标范围，旧断点与分析缓存自动失效。完成分析尝试后记录 `dataRevision` 及 `generator.{version,commit}`。`commit` 标识生成器代码，源码状态不确定时为 `null`。
+- `scope` 与目录一致。`rulesRevision` 表示事实提取与判定规则，当前为 3。规则 1、2 的旧包仍可读取和重建，仓内安妮样本保留规则 2。仅允许比较规则相同的两端。仅复核同一对清单时保留已有包，生成新规则的结果需重新扫描目标范围，旧断点与分析缓存自动失效。完成分析尝试后记录 `dataRevision` 及 `generator.{version,commit}`。`commit` 标识生成器代码，源码状态不确定时为 `null`。
 - `coverage.status` 和清单核验独立。只有 `ready` 或 `partial` 带 `snapshot` 描述符。`coverage.catalog` 统计英雄、皮肤、炫彩和资料问题。`coverage.media` 统计 `archives, readArchives, entries, containers, sharedContainers, references, matchedReferences, complete, preload, unknown`。`coverage.issues` 为问题条数。无包时依状态可仅有 `status`，条目可附 `error` 或 `issues`。
 
 | 分析状态 | 读端处理 |
@@ -114,11 +114,26 @@ console.log(left.pair.game.id, right.pair.lcu.id);
 | `containers` | 以 `archive, pathHash` 关联目录。记录 `kind`（`bnk / wpk / unknown`）、逻辑字节 `length, sha256` 和 `media`。可带 `version, bankId, eventCount, prefetch, issues`。碰到重复键保留每条记录，不能按键覆盖 |
 | `issues` | `code` 和相关的归档、声明、候选、对象或失败原因。即使有可用原件也应展示未覆盖范围 |
 
-- 规则 2 将同版 LCU `questSkinInfo.tiers` 中具有独立 ID 的形态放入 `skins`，用 `questParentId` 标识外层皮肤。与外层 ID 相同的首个形态只计一次。例如 16.24 萨勒芬妮的 147002、147003 都来自 147001。仅凭关联英雄存在同号炫彩，不能给缺少自身资料的 BIN 补配皮肤。
+- 从规则 2 起，同版 LCU `questSkinInfo.tiers` 中具有独立 ID 的形态放入 `skins`，用 `questParentId` 标识外层皮肤。与外层 ID 相同的首个形态只计一次。例如 16.24 萨勒芬妮的 147002、147003 都来自 147001。仅凭关联英雄存在同号炫彩，不能给缺少自身资料的 BIN 补配皮肤。
 - 有效语言取外层 WAD。按 BIN 声明在本包检查目标语言与 `en_US` 两种路径，逐条核对唯一命中。`match` 为 `local` 或 `en_US` 时才有可用路径。`unsupported, missing, duplicate, ambiguous, conflict` 均保留未决证据。安妮在 10.11 命中 `zh_CN`，在 16.24 命中 `en_US`，两份均为中文包。
 - `role` 为 `audio, events, other`。按 `archive, pathHash` 唯一匹配容器，同一容器可由多个角色或皮肤引用。`eventsSha256` 标识事件声明，`unitSha256` 还包含路径，用于识别同一 BIN 内的声明单元。
 - `media[]` 保留十进制字符串 `id`、字节数 `length`、原件 `sha256` 和 `state`，可带 `declaredLength`。`complete` 表示 RIFF 声明与记录边界吻合。`preload` 需要 BNK 短段和同单元事件预读证据。其余 `unknown`，读不到原件时摘要可为 `null`。同号记录不合并。完整性无法证明可解码、声优身份或听感变化。
 - `--alias` 会从同版默认及本地化名单筛选同名详情，再核实共享关系。两个名单都异名的关联对象可能不在这个小范围内。完整资料核对使用 `--all-champions`。
+
+### 规则 3 的预读与归属证据
+
+BNK 132、134 中非静音、源 ID 非零、流类型为 1 的 Sound 提供预读声明。其他版本沿用解析器的预读查询。短段必须比 RIFF 声明长度短，在同一 WAD、同一 BIN 的同一声明单元内，路径均明确，音频 BNK 和事件 BNK 各自唯一，且事件库明确预读该媒体 ID。缓存保留短段原始状态，每次按当版声明重新判断。10.11 的 Urgot 皮肤 6001 有一条 1,287 字节的预读和一条同号的 21,100 字节完整记录。两条记录分开保存，同号本身不能证明前缀关系。
+
+下表的诊断随本次扫描范围而定。候选可用于定位原声明，不增加 `references`、`matchedReferences` 或已归属皮肤数。保留所有匹配项，只有一个候选也不能据此填入缺失的 `skinId`。
+
+| `issues[].code` | 可核对的证据 |
+|---|---|
+| `unassigned-container` | `matchingBanks` 列出同次扫描中另一 WAD 已确认的 `archive, path, category, role, championId, skinIds`。两端目录键均唯一，且 `pathHash, kind, length, sha256` 全部相同。列出的皮肤只代表另一包的实际引用。例如同时扫描 15.17 的 Ruby_Lux 和 Lux 可定位六个副本，仍无法确认 Ruby_Lux 调用了哪一套语音 |
+| `unknown-skin` | `matchingBankSkinIds` 仅列同一角色内，所有音频分组的类别、路径、事件名与事件哈希均一致且语音路径命中的已知皮肤或炫彩。16.24 的 Jade_Soraka 64 号与 60016063 匹配，Jade_TwistedFate 35 号有四个匹配项 |
+| `missing-voice-declaration` | `championId, skinId` 取同版 LCU 已确认身份，缺失时为 `null`。炫彩可带 `chromaParentId`。`bankUnits` 保留实际类别与路径。路径全为音效时，`reason` 区分带 VO 分组的 `vo-category-with-sfx-paths` 和 `sfx-only`。即使母皮肤有 VO，也不把它计成炫彩自身的声明 |
+| `unrecognized-skin-bin` | BIN 已读出，解析器未将其识别为皮肤。读取或解析失败仍记作 `unreadable-bin` |
+
+本地化 WAD 成功打开且目录为空时，归属诊断可带 `emptyArchive: true`。缺失或读取失败的 WAD 不带这个标记。空目录仅说明本版该语言包没有条目。
 
 ## 比较规则
 
