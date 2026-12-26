@@ -1,10 +1,10 @@
 # 语音历史数据契约 v1
 
-工作台选版只需一份 `versions.json`。语音历史比较另用完整的 `index.json` 和所选两端的压缩包。比较已有的两个包无需访问 Riot、GitHub、缓存或其他补丁。试听和音频导出仍需按当时的 GAME 来源取得媒体。
+LAU 与 Web 后端使用同一份选版数据  `versions.json`。工作台展示当前后端提供的候选。语音历史比较另用完整的 `index.json` 和所选两端的压缩包。比较已有的两个包无需访问 Riot、GitHub、缓存或其他补丁。试听和音频导出仍需按当时的 GAME 来源取得媒体。
 
 ## 工作台选版表
 
-`GET /audio-data/v1/versions.json` 返回 UTF-8 JSON。使用 `Cache-Control: no-cache` 和 `ETag` 重新验证，支持 `HEAD` 和 `If-None-Match`。[正式服样本](../examples/annie/site/audio-data/v1/versions.json)展开如下。
+供表服务的接口约定为 `GET /audio-data/v1/versions.json` 返回 UTF-8 JSON。使用 `Cache-Control: no-cache` 和 `ETag` 重新验证，支持 `HEAD` 和 `If-None-Match`。[正式服样本](../examples/annie/site/audio-data/v1/versions.json)展开如下。
 
 ```json
 {
@@ -17,10 +17,10 @@
 ```
 
 - `live` 按数字主次版本升序，每个正式服补丁最多一项。`pbe` 为同样结构的单个当前预览项，没有有效预览时为 `null`。两个渠道允许同号。
-- 每项的三个字段均为字符串。`patch` 用于展示，两个 ID 各为 16 位大写十六进制，保留前导零。工作台将 `gameId` 和 `lcuId` 填入手动双清单入口，按原流程检测并打开，实际身份与可用配音以检测结果为准。
+- 每项的三个字段均为字符串。`patch` 用于展示，两个 ID 各为 16 位大写十六进制，保留前导零。消费方按原值使用 `gameId` 和 `lcuId`。例如，工作台可以将两者填入双清单入口再检测。版本表只给出候选，实际配音、打开和播放分别由消费端核实。
 - 仅列核验通过且未标记 `stale` 的完整清单对。缺口和过期证据留在 `index.json`。语音分析状态不影响选版，`--pairs-only` 得到的 `pending` 项也可选。版本表不表示某种配音可用或已有比较结果。
 
-用 [`refresh --pairs-only`](../README.md#只生成选版表) 即可生成。已有库可用 `versions --root DIR` 从完整目录离线重建，无需快照或缓存，也不会修改目录修订和回滚点。`verify` 兼容没有选版表的旧库，文件存在时检查它与完整目录是否一致。
+用 [`refresh --pairs-only`](../README.md#只生成选版表) 即可生成。已有库可用 `versions --root DIR` 从完整目录离线重建，无需快照或缓存，也不会修改目录修订和回滚点。交付选版表时核对文件存在且内容与索引一致。当前 `verify` 会跳过缺失的表，单独执行它不能证明已产出列表。
 
 ## 最小接入
 

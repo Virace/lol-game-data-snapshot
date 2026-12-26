@@ -1,6 +1,6 @@
 # lol-game-data-snapshot
 
-从英雄联盟 Windows 清单生成工作台选版表和按补丁查询的英雄语音历史。正式服使用同一地区的 LCU 和 GAME 清单对，PBE 只保留当前入口。LCU 提供当时的英雄、皮肤和炫彩资料，GAME 提供 BIN 引用、语音容器和 WEM 原件摘要。默认语言为 `zh_CN`。
+从英雄联盟 Windows 清单生成游戏版本列表和按补丁查询的英雄语音历史。正式服使用同一地区的 LCU 和 GAME 清单对，PBE 只保留当前入口。LCU 提供当时的英雄、皮肤和炫彩资料，GAME 提供 BIN 引用、语音容器和 WEM 原件摘要。默认语言为 `zh_CN`。
 
 **直接试用**　仓内的[安妮样本](examples/annie/site/audio-data/v1/index.json)包含 10.11 和 16.24 两份正式服快照。取得这两个压缩包后可以离线比较。包里没有音频、图片、客户端文件或可供试听的音轨。
 
@@ -26,7 +26,7 @@ uv run --locked lol-game-data-snapshot compare 10.11 16.24 --root examples/annie
 
 ### 只生成选版表
 
-工作台选版只需 [`versions.json`](examples/annie/site/audio-data/v1/versions.json)。下面两次刷新共用一个独立目录，仅核验清单对及构建，不扫描英雄语音。
+LAU 和 Web 两个后端共用的选版数据是 [`versions.json`](examples/annie/site/audio-data/v1/versions.json)。下面两次刷新共用一个独立目录，仅核验清单对及构建，不扫描英雄语音。
 
 ```sh
 uv run --locked lol-game-data-snapshot refresh --root .audio-history/pairs --pairs-only --patch 10.11 --patch 16.24
