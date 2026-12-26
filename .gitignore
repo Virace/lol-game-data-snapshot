@@ -1,5 +1,7 @@
 .venv/
 .tmp/
+.wrangler/
+.audio-history/
 .ruff_cache/
 .pytest_cache/
 __pycache__/

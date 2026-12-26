@@ -1,0 +1,95 @@
+name: Game versions
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a changed table to lau-data on main
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  versions:
+    if: "!inputs.publish || github.ref == 'refs/heads/main'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: lau-data-${{ inputs.publish && 'publish' || 'check' }}
+      queue: max
+      cancel-in-progress: false
+    environment: ${{ inputs.publish && 'production' || 'check' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+      - run: uv sync --locked --no-dev
+      - name: Prepare the verified table at one state commit
+        id: table
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INCLUDE_PBE: ${{ vars.VERSIONS_PBE }}
+        run: |
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/branches/state" --jq .commit.sha)
+          echo "state=$ref" >> "$GITHUB_OUTPUT"
+          echo "state@$ref"
+          mkdir "$RUNNER_TEMP/table"
+          for file in index.json versions.json; do
+            gh api "repos/$GITHUB_REPOSITORY/contents/$file?ref=$ref" \
+              -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/table/$file"
+          done
+          build=(.venv/bin/python scripts/version_site.py prepare "$RUNNER_TEMP/table" --compare)
+          if [[ "$INCLUDE_PBE" == true ]]; then
+            # 预览分片读取可能长时间重试。不能因此错过正式服发布。
+            status=0
+            timeout 5m "${build[@]}" --pbe || status=$?
+            if [[ "$status" != 124 ]]; then exit "$status"; fi
+            echo "::warning::PBE check timed out. Publishing live versions only."
+          fi
+          "${build[@]}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: inputs.publish && steps.table.outputs.changed == 'true'
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Install Wrangler
+        if: inputs.publish && steps.table.outputs.changed == 'true'
+        working-directory: ${{ runner.temp }}
+        run: npm install --no-audit --no-fund --no-save wrangler@4.177.0
+      - name: Publish only this version, keeping the existing route
+        if: inputs.publish && steps.table.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ steps.table.outputs.state }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          : "${CLOUDFLARE_ACCOUNT_ID:?}" "${CLOUDFLARE_API_TOKEN:?}"
+          wrangler="$RUNNER_TEMP/node_modules/.bin/wrangler"
+          tag="versions-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          config=deploy/versions/wrangler.jsonc
+          "$wrangler" versions upload -c "$config" --strict --tag "$tag" --message "state@$STATE"
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/branches/state" --jq .commit.sha)" == "$STATE" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" == "$GITHUB_SHA" ]]
+          "$wrangler" versions deploy -c "$config" --version-tag "$tag@100%" --yes
+      - name: Verify the public response
+        if: inputs.publish || steps.table.outputs.changed == 'false'
+        run: |
+          for delay in 0 3 6 12 24; do
+            sleep "$delay"
+            if .venv/bin/python scripts/version_site.py check; then exit 0; fi
+          done
+          exit 1
