@@ -55,6 +55,12 @@ def preview(history: History, cache: Path) -> None:
     entry = find_entry(index, "latest")
     if entry["stale"]:
         raise ValueError("stale live baseline")
+    if "snapshot" not in entry:
+        raise ValueError(
+            f"latest live snapshot {entry['pair']['patch']}: {entry['coverage']['status']}"
+        )
+    if entry["rulesRevision"] != RULES_REVISION:
+        raise ValueError("live baseline uses different rules; run live before PBE")
     live = history.snapshot(entry)
     lib = Library(history.root / "preview")
     write_json(lib.path, {**index, "live": [entry], "gaps": []})
@@ -101,10 +107,11 @@ def queue(history: History, patches: list[str], *, pairs_only: bool) -> list[str
     for patch in patches:
         row = rows.get(patch, {})
         entry = by_patch.get(patch)
+        # 归档和选版格式不变时，只需重做语音分析。
+        if pairs_only and entry and not entry["stale"] and row.get("source", [])[:2] == SOURCE[:2]:
+            continue
         if row.get("source") != SOURCE:
             pending.append(patch)
-            continue
-        if pairs_only and entry and not entry["stale"]:
             continue
         if row["status"] == "running":
             running.append(patch)
@@ -114,6 +121,9 @@ def queue(history: History, patches: list[str], *, pairs_only: bool) -> list[str
         elif row["status"] == "pending":
             pending.append(patch)
         elif row["status"] in {"ready", "partial"}:
+            if entry and entry["rulesRevision"] != RULES_REVISION:
+                pending.append(patch)
+                continue
             revision = revisions.get(patch, {})
             if (
                 not entry
@@ -137,7 +147,7 @@ def unchanged_live(
         entry
         and (pairs_only or "snapshot" in entry)
         and not entry["stale"]
-        and entry["rulesRevision"] == RULES_REVISION
+        and (pairs_only or entry["rulesRevision"] == RULES_REVISION)
         and entry["scope"] == SCOPE
         and (pairs_only or not history.progress["patches"][patch].get("retry"))
         and all(
@@ -176,21 +186,30 @@ def refresh_live_pairs(history: History, cache: Path) -> None:
         print(f"::warning::{patch} {result.gap['side']} {row['reason']}")
     else:
         updated = lib.accept(
-            index, result.pair, SCOPE, discovered_at=started, failures=result.failures, current=True
+            index,
+            result.pair,
+            SCOPE,
+            discovered_at=started,
+            failures=result.failures,
+            current=True,
+            pairs_only=True,
         )
         row = {"status": find_entry(updated, patch)["coverage"]["status"], "retry": False}
-    history.progress["patches"][patch] = {
+    row = {
         **row,
         "source": SOURCE,
         "run": os.environ["GITHUB_RUN_ID"],
         "started": started,
         "attempts": 0,
     }
+    history.record_progress(updated, patch, row, pairs_only=True)
     history.save(updated, f"chore(state): 核验当前正式服 {patch} 清单对")
     summary(f"Live {patch}: {row['status']}. Manifest reads: {dict(store.stats)}")
 
 
-def refresh_timeline(history: History, index: dict, snapshot: dict, patches: list[str]) -> None:
+def refresh_timeline(
+    history: History, index: dict, snapshot: dict, patches: list[str], *, unchanged: bool = False
+) -> None:
     """仅重算和本次数据相连的区间，未采集的补丁不能被相邻采样掩盖。"""
     patch = snapshot["pair"]["patch"]
     intervals = history.read("timeline.json")
@@ -201,6 +220,8 @@ def refresh_timeline(history: History, index: dict, snapshot: dict, patches: lis
             continue
         left, right = ordered[i : i + 2]
         key = f"{left}..{right}"
+        if unchanged and key in intervals:
+            continue
         intervals.pop(key, None)
         adjacent = right if left == patch else left
         entry = next((e for e in index["live"] if e["pair"]["patch"] == adjacent), None)
@@ -245,6 +266,8 @@ def publish_snapshot(
     revisions = history.read("revisions.json")
     digest = entry["snapshot"]["sha256"]
     if revisions.get(patch, {}).get("sha256") == digest:
+        # 过期时相邻区间已被撤下，重试拿回同一包也要补齐缺失的区间。
+        refresh_timeline(history, lib.read(), snapshot, patches, unchanged=True)
         return ""
     commit = history.commit(folder, history.data_head, f"chore(data): 保存 {patch} 中文语音快照")
     revisions[patch] = {
@@ -333,8 +356,8 @@ def process(
             row["attempts"] = 0
     if checkpoint_dir.exists() and (not row["retry"] or row["attempts"] >= MAX_ATTEMPTS):
         shutil.rmtree(checkpoint_dir)
-    rows[patch] = row
     row["seconds"] = round(time.monotonic() - started, 1)
+    history.record_progress(index, patch, row, pairs_only=task == "discover")
     history.save(index, f"chore(state): 登记 {patch} {row['status']} 及相邻比较", data)
     return row
 

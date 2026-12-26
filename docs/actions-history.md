@@ -1,6 +1,6 @@
 # 在 GitHub Actions 上采集语音历史
 
-使用包含[手动入口](../.github/workflows/update.yml)的代码分支。命令在仓库根目录执行。下文显式指定 `--ref`，这样在默认分支还使用旧工作流时也能选择新入口。默认的 `verify` 只校验代码和仓内离线样本。仓库维护者手动发起首批，后续批次使用同一分支、代码提交和参数范围。
+在仓库根目录使用[手动入口](../.github/workflows/update.yml)。默认的 `verify` 只校验代码和仓内离线样本。下文以 `main` 为例。仓库维护者手动发起首批，后续批次使用同一分支、代码提交和参数范围。启用 `VERSIONS_AUTO` 时，正式服任务成功后还会触发[选版表发布](#发布游戏版本列表)。
 
 | task | 处理范围 | 写入 |
 |---|---|---|
@@ -15,11 +15,12 @@
 ## 启动与恢复
 
 ```sh
-gh workflow run update.yml --ref feat/audio-history-backfill -f task=backfill -f first=10.11 -f last=16.24 -f batch=16 -f chain=true
-gh workflow run update.yml --ref feat/audio-history-backfill -f task=retry -f first=16.24 -f last=16.24
+gh workflow run update.yml --ref main -f task=backfill -f first=10.11 -f last=16.24 -f batch=16 -f chain=true
+gh workflow run update.yml --ref main -f task=retry -f first=16.24 -f last=16.24
 ```
 
 - `first`、`last` 是固定归档中的补丁号，含两端。取实际候选列表，按数值排序。每个补丁只接纳经核验的同渠道、同区、同平台、同补丁清单对。不能从候选数推断所有版本均可完整分析。
+- 分析规则升级后，`discover` 和 `live-pairs` 仍复用来源未变的有效清单对，保留原快照及规则号。需要[规则 3 的片段与归属证据](audio-data-v1.md#规则-3-的预读与归属证据)时，用 `backfill` 重扫所需范围。规则 2 的分析缓存与断点不会命中。相邻两版的规则一致后才恢复该段比较。
 - `batch` 为单次运行的补丁上限。采集约 4 小时后交接，job 超时为 330 分钟。默认 `chain=false`，开启后，有待办才会通过 `workflow_dispatch` 发起下一批。写入任务串行，交接时将发起运行的提交传入 `expected_sha`，代码分支前进后需手动重新启动。
 - 手动取消或 runner 意外退出后，使用相同范围重新发起即可。每 32 个归档持久化一次断点，换机按完整清单对、语言、英雄范围、规则修订和当版英雄资料核对。读取错误的归档重新扫描。演练换机时加 `-f pause=true -f chain=true`，首批保存第一组新断点即交接，下一次自动关闭暂停参数。
 - `progress.json` 的 `summary` 汇总从 10.11 起的固定归档。`unseen` 尚未处理，`pending` 已配对待采集，`running` 优先恢复，`ready` 已完成。`partial` 保留可核对的事实和未决项。读取失败、缺对及可重试的部分结果会在新补丁之后补采，每版自动尝试最多三次。批内连续三版失败或缺对会停止接力。检查各补丁的 `retry`、`attempts` 和 `issues`。没有自动待办时仍可能存在未决项或缺口。
@@ -30,6 +31,14 @@ gh workflow run update.yml --ref feat/audio-history-backfill -f task=retry -f fi
 ```sh
 gh api 'repos/Virace/lol-game-data-snapshot/contents/progress.json?ref=state' -H 'Accept: application/vnd.github.raw+json' --jq '.summary'
 ```
+
+## 日常增量与预览
+
+1. 启用自动更新后，每六小时运行的 `live-pairs` 只更新当前正式服清单对。新补丁或双 ID 变化时，先在 `index.json` 登记 `pending`，选版表即可使用。查看当前补丁的 `progress.json` 条目，固定归档的 `summary` 不含归档外的新补丁。
+2. 需要当前语音包时，维护者运行 `gh workflow run update.yml --ref main -f task=live`。已有同源、同规则快照且没有可重试项时跳过。新来源按 NA1 实际清单核验目录、基础 BIN 与语音 WAD，复用内容身份一致的分析结果。完成后核对 `revisions.json`、覆盖状态及 `timeline.json` 中的相邻区间。
+3. 需要对照当前预览时，用 `task=pbe`。最新正式服过期、尚无包或使用旧规则时先运行 `live`，预览不会退到上一补丁。预览产物只保留一天。后续运行可复用已清除清单和英雄资料目录的分析缓存。即使补丁号一致，转正也要重新核验正式服双清单并生成正式服快照。PBE 不写入 `data`、`state` 或历史时间线。
+
+已采集的最新补丁暂时缺侧时，该行标记过期，从选版表和相邻比较中撤下。`state` 分支的 `inflight/<补丁>-pair.json` 暂存原采集记录和区间。原快照恢复后取回采集记录，区间须两端快照仍一致才能恢复。来源变更时重新采集。指定归档补丁执行 `retry` 时，若重建包与已登记的摘要相同，只补算缺失的相邻比较，不重复提交数据。
 
 ## 判断结果
 

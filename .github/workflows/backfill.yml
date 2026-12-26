@@ -47,8 +47,8 @@ jobs:
         if: inputs.task != 'discover' && inputs.task != 'live-pairs'
         with:
           path: ${{ runner.temp }}/history-facts
-          key: audio-facts-v2-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: audio-facts-v2-
+          key: audio-facts-v3-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: audio-facts-v3-
       - name: Verify, scan, publish and reclaim scratch space
         id: collect
         env:
@@ -71,8 +71,9 @@ jobs:
           compression-level: 0
           if-no-files-found: error
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: inputs.task != 'pbe' && inputs.task != 'discover' && inputs.task != 'live-pairs'
+        # 预览包在 audio-preview。这里仅保留清理后的分析缓存，供滚动预览或正式服复核。
+        if: inputs.task != 'discover' && inputs.task != 'live-pairs'
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/history-facts
-          key: audio-facts-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          key: audio-facts-v3-${{ github.run_id }}-${{ github.run_attempt }}
