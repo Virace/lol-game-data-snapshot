@@ -168,6 +168,32 @@ for owner in report["owners"]:
 
 `summary` 只统计筛选命中的身份数、带引用数、媒体和事件各自的判断分布。空结果为零个身份。Python 的 `summary_only=True` 与 CLI 的 `--summary` 均省略 `owners`。报告保留整包 `scope` 与 `coverage`。通过目录查询时 CLI 另列 `stale`、`verifiedAt`。查询不修改快照、规则修订或跨版本比较。
 
+### 空事件列表的继承
+
+`availability --infer-events` 或 `assess_voices(snapshot, infer_events=True)` 只对 `eventStatus: empty-list` 的单元补充 `eventInheritance`。原始事件数、声明摘要、`eventDeclarationsComplete` 和 `summary.eventDeclarations` 始终描述自身 BIN。关闭选项时输出与原来一致。
+
+查询在同版、同语言、同英雄和同一 WAD 内核对事件库的唯一物理位置。来源必须有非空的直接声明，类别、音频及事件路径组合和重复次数都与目标一致。同库已确认身份的所有非空声明必须在事件数与列表摘要上达成一致，还须有相同的 HIRC 事件数。数量相同本身不能证明列表相同。数量不等只阻止继承，不改写已有直接声明。
+
+查询按以下顺序给出证据，所有来源都取自输入快照。只筛选部分 ID 也会核对同库的其他身份。已推断的单元不能给其他单元作证。
+
+1. `same-bin` 表示当前身份的同一 BIN 还有一个符合条件的直接声明单元。12.15 阿利斯塔 12022 同时有空列表和 8 个事件的非空列表。
+2. `parent` 仅适用于同版目录明确列出的炫彩。其母皮肤有符合条件的直接声明，且另一个身份的独立 BIN 给出相同声明。普通皮肤、任务形态和共享归档的其他英雄不能仅凭同名或同库认定母皮肤。
+
+以上两种结果在 `eventInheritance` 内保留 `sourceSkinId, sourceBin, sourceUnitSha256, eventCount, eventsSha256`。母皮肤推断还包含 `witnessSkinId`。有多个有效佐证时按 ID 和 BIN 顺序选一项展示。推断只说明共享证据支持哪份声明，不能还原缺失的事件名，也不能证明运行时的调用或播放情况。
+
+没有通过检查时只返回原因。下表各项都保留未知。
+
+| `eventInheritance.status` | 原因 |
+|---|---|
+| `conflict` | 同库存在不同的非空声明，不能按多数选取 |
+| `no-source` | 没有类别与路径组合都符合的直接声明 |
+| `count-mismatch` | 直接声明数与 HIRC 事件数不一致 |
+| `no-parent` | 目标没有可用的炫彩母皮肤声明 |
+| `no-witness` | 只有母皮肤声明，缺少其他身份的独立佐证 |
+| `unresolved` | 路径、空列表摘要或事件库计数无法核实 |
+
+`owners[].eventAttribution` 和 `summary.eventAttribution` 按身份分别给出结果与数量。全部直接声明齐备为 `direct`，经推断补齐全部未决单元为 `inferred`，只解释一部分为 `partial`，其余无法推断的为 `unknown`。明确缺少事件库声明时始终保留 `missing-bank`，汇总键为 `missingBank`。计算剩余未决身份时合计 `partial` 与 `unknown`。
+
 ## 比较规则
 
 - 端点报告的 `status` 为 `changed, unchanged, unknown`。目录签名、资料、路径、事件和原件都可产生变化。`catalog` 和 `archives` 单列前后差集。`issues` 和 `unresolved` 分左右保留，已知变化与未决范围可以同时存在。

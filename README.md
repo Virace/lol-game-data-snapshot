@@ -33,6 +33,14 @@ uv run --locked lol-game-data-snapshot availability tests/fixtures/voices/15.12-
 
 也可以从目录按补丁号、`latest` 或 `pbe` 查询，例如 `uv run --locked lol-game-data-snapshot availability 10.11 --root examples/annie --alias Annie --summary`。`--alias` 和 `--skin-id` 均可重复，两类筛选取交集。ID 使用完整的皮肤或炫彩 ID。`--summary` 省略逐个身份的明细。
 
+如果事件库存在但 BIN 事件列表为空，加 `--infer-events` 查看同一快照中的[共享事件证据](docs/audio-data-v1.md#空事件列表的继承)。筛选单个身份时，查询仍会核对快照中的其他来源。
+
+```sh
+uv run --locked lol-game-data-snapshot availability tests/fixtures/voices/10.11-Darius-Lucian.json.gz --infer-events --skin-id 236003 --skin-id 122010
+```
+
+卢锡安 236003 的原始 `eventCount` 仍为 0，`eventInheritance` 另列母皮肤 236000、佐证身份 236018 和 42 个事件的摘要。德莱厄斯 122010 只有专属单元得到佐证，基础单元存在冲突，整体标为 `partial`。
+
 ## 生成自己的目录
 
 运行数据默认保存在忽略跟踪的 `.audio-history/`。各子命令接受 `--help`。相同 `--root` 使用相同语言、英雄范围和正式服地区。样本目录供只读使用。

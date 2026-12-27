@@ -84,6 +84,11 @@ def build_parser() -> argparse.ArgumentParser:
     availability.add_argument(
         "--skin-id", type=int, action="append", help="full skin or chroma ID, repeatable"
     )
+    availability.add_argument(
+        "--infer-events",
+        action="store_true",
+        help="show evidence for empty event lists separately from direct declarations",
+    )
     availability.add_argument("--summary", action="store_true", help="only print counts and source")
     compare = command("compare", "Compare two patches, latest, pbe or local .json.gz files")
     compare.add_argument("left", nargs="?", default="latest")
@@ -235,6 +240,7 @@ def _run(args: argparse.Namespace) -> int:
             aliases=args.alias or (),
             skin_ids=args.skin_id or (),
             summary_only=args.summary,
+            infer_events=args.infer_events,
         )
         if entry:
             report.update(stale=entry["stale"], verifiedAt=entry["verifiedAt"])
