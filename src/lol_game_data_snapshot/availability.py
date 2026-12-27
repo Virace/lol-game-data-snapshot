@@ -6,11 +6,14 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from .event_inheritance import EventSources, event_attribution
+
 
 @dataclass(frozen=True)
 class _Bank:
     kind: str
     complete_media: int | None
+    event_count: int | None
 
 
 def _index_banks(containers: list[dict], positions: set | None) -> dict:
@@ -31,7 +34,7 @@ def _index_banks(containers: list[dict], positions: set | None) -> dict:
         unreadable = issues - {"invalid-hirc"}
         if not count and (item["media"] or unreadable):
             count = None
-        banks[key] = _Bank(kind, count)
+        banks[key] = _Bank(kind, count, None if issues else item.get("eventCount"))
     return banks
 
 
@@ -58,7 +61,7 @@ def _media(refs: list[dict], banks: dict) -> dict:
     }
 
 
-def _unit(refs: list[dict], banks: dict) -> dict:
+def _unit(refs: list[dict], banks: dict, sources: EventSources | None) -> dict:
     first = refs[0]
     audio = sum(r["role"] == "audio" for r in refs)
     events = [r for r in refs if r["role"] == "events"]
@@ -78,7 +81,7 @@ def _unit(refs: list[dict], banks: dict) -> dict:
         status = "unresolved"
     else:
         status = "complete" if count else "empty-list"
-    return {
+    result = {
         **{k: first[k] for k in ("archive", "bin", "category", "unitSha256")},
         "audioReferences": audio,
         "eventReferences": len(events),
@@ -86,13 +89,17 @@ def _unit(refs: list[dict], banks: dict) -> dict:
         "eventStatus": status,
         **_media(refs, banks),
     }
+    if sources is not None and status == "empty-list":
+        bank = banks[_location(events[0])]
+        result["eventInheritance"] = sources.resolve(refs, bank.event_count)
+    return result
 
 
-def _assess_owner(refs: list[dict], banks: dict) -> dict:
+def _assess_owner(refs: list[dict], banks: dict, sources: EventSources | None) -> dict:
     groups = defaultdict(list)
     for ref in refs:
         groups[ref["archive"], ref["bin"], ref["unitSha256"]].append(ref)
-    units = [_unit(groups[key], banks) for key in sorted(groups)]
+    units = [_unit(groups[key], banks, sources) for key in sorted(groups)]
     statuses = {unit["eventStatus"] for unit in units}
     # 一个专属单元齐备，不能代替同一身份下缺少事件库声明的基础单元。
     events = None
@@ -131,12 +138,14 @@ def assess_voices(
     aliases: Iterable[str] = (),
     skin_ids: Iterable[int] = (),
     summary_only: bool = False,
+    infer_events: bool = False,
 ) -> dict:
     """按快照目录中的皮肤与炫彩分别核对引用、完整媒体和事件声明。
 
     输入为 Library.load 或 unpack 已校验的快照。筛选取别名和完整 ID 的交集，
     空筛选表示不限。summary 只统计选中的身份，coverage 保留整份快照的口径。
     未确认身份的引用不补配。媒体或事件证据不足时相应判断为 None。
+    infer_events 另列空事件列表的来源及归属判断，保留原有事件声明和计数。
     """
     names = {name.casefold() for name in aliases}
     selected = set(skin_ids)
@@ -151,13 +160,18 @@ def assess_voices(
             if positions is not None:
                 positions.add(_location(ref))
     banks = _index_banks(snapshot["containers"], positions)
+    sources = EventSources(snapshot, refs) if infer_events else None
 
     media = Counter()
     events = Counter()
+    attribution = Counter()
     linked = 0
     owners = []
     for (hero, skin), alias in targets.items():
-        result = _assess_owner(refs[hero, skin], banks)
+        result = _assess_owner(refs[hero, skin], banks, sources)
+        if infer_events:
+            result["eventAttribution"] = event_attribution(result)
+            attribution[result["eventAttribution"]] += 1
         linked += result["hasReferences"]
         media[result["hasCompleteMedia"]] += 1
         events[result["eventDeclarationsComplete"]] += 1
@@ -176,6 +190,14 @@ def assess_voices(
             },
         },
     }
+    if infer_events:
+        report["summary"]["eventAttribution"] = {
+            "direct": attribution["direct"],
+            "inferred": attribution["inferred"],
+            "partial": attribution["partial"],
+            "missingBank": attribution["missing-bank"],
+            "unknown": attribution["unknown"],
+        }
     if not summary_only:
         report["owners"] = owners
     return report
