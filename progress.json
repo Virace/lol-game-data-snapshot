@@ -2,26 +2,19 @@
   "format": "lol-game-data-snapshot/history-v1",
   "patches": {
     "16.24": {
-      "status": "partial",
-      "attempts": 1,
+      "status": "running",
+      "attempts": 0,
       "source": [
         "6f3882ccb145a6ac5fafee2dd53d241276ff95e4",
         1,
-        2
+        3
       ],
-      "run": "51528191185",
-      "started": "2026-12-24T06:37:41.282397Z",
-      "resumed": 0,
-      "reused": 1,
-      "retry": false,
-      "issues": {
-        "unreadable-bin": 1,
-        "unknown-champion": 1,
-        "unknown-skin": 9
-      },
-      "bytes": 5592299,
-      "jsonlBytes": 46457961,
-      "seconds": 186.7
+      "run": "52087770352",
+      "started": "2026-12-27T09:25:19.894917Z",
+      "archives": [
+        32,
+        174
+      ]
     },
     "16.22": {
       "status": "partial",
@@ -3701,6 +3694,7 @@
     "16.24"
   ],
   "summary": {
-    "partial": 156
+    "partial": 155,
+    "running": 1
   }
 }
