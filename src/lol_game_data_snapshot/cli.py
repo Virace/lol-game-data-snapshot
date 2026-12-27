@@ -10,6 +10,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from . import __version__
+from .availability import assess_voices
 from .compare import compare_snapshots, timeline
 from .discovery import discover_archive
 from .library import Library, entries, find_entry
@@ -77,6 +78,13 @@ def build_parser() -> argparse.ArgumentParser:
     verify = command("verify", "Verify the index, version list and packages, or one gzip package")
     verify.add_argument("package", type=Path, nargs="?")
     verify.add_argument("--sha256", help="expected compressed digest for a single package")
+    availability = command("availability", "Check voice references, complete media and events")
+    availability.add_argument("source", help="patch, latest, pbe or a local .json.gz package")
+    availability.add_argument("--alias", action="append", help="champion alias, repeatable")
+    availability.add_argument(
+        "--skin-id", type=int, action="append", help="full skin or chroma ID, repeatable"
+    )
+    availability.add_argument("--summary", action="store_true", help="only print counts and source")
     compare = command("compare", "Compare two patches, latest, pbe or local .json.gz files")
     compare.add_argument("left", nargs="?", default="latest")
     compare.add_argument("right", nargs="?", default="pbe")
@@ -165,13 +173,22 @@ def _package(path: Path, expected: str | None = None) -> dict:
     return unpack(data)
 
 
+def _load_sources(lib: Library, *selectors: str) -> list[tuple[dict, dict | None]]:
+    # 同一次查询固定一份目录。独立包不借用同名补丁的刷新状态。
+    index = lib.read() if any(not key.endswith(".gz") for key in selectors) else None
+    selected = [None if key.endswith(".gz") else find_entry(index, key) for key in selectors]
+    return [
+        (_package(Path(key)) if entry is None else lib.load(entry), entry)
+        for key, entry in zip(selectors, selected, strict=True)
+    ]
+
+
 def _summary(report: dict) -> dict:
     fields = ("left", "right", "status", "summary", "gaps", "stale")
     return {key: report[key] for key in fields if key in report}
 
 
 def _mark_stale(report: dict, left: dict | None, right: dict | None) -> None:
-    # 过期的是目录指针。独立包没有刷新状态，不能借用同名补丁的核验时间。
     for side, item in (("left", left), ("right", right)):
         if item and item["stale"]:
             report.setdefault("stale", {})[side] = item["verifiedAt"]
@@ -180,15 +197,9 @@ def _mark_stale(report: dict, left: dict | None, right: dict | None) -> None:
 def _compare(args: argparse.Namespace, lib: Library) -> None:
     summary_only = args.summary and not args.output
     if args.command == "compare":
-        selectors = (args.left, args.right)
-        index = lib.read() if any(not key.endswith(".gz") for key in selectors) else None
-        selected = [None if s.endswith(".gz") else find_entry(index, s) for s in selectors]
-        left, right = [
-            _package(Path(s)) if item is None else lib.load(item)
-            for s, item in zip(selectors, selected, strict=True)
-        ]
+        (left, first), (right, last) = _load_sources(lib, args.left, args.right)
         report = compare_snapshots(left, right, summary_only=summary_only)
-        _mark_stale(report, *selected)
+        _mark_stale(report, first, last)
     else:
         index = lib.read()
         gaps = [g["patch"] for g in index["gaps"] if g["channel"] == "live" and g["patch"]]
@@ -217,6 +228,17 @@ def _run(args: argparse.Namespace) -> int:
         return _collect(args, lib)
     if args.command == "versions":
         _emit(lib.rebuild_versions())
+    elif args.command == "availability":
+        ((snapshot, entry),) = _load_sources(lib, args.source)
+        report = assess_voices(
+            snapshot,
+            aliases=args.alias or (),
+            skin_ids=args.skin_id or (),
+            summary_only=args.summary,
+        )
+        if entry:
+            report.update(stale=entry["stale"], verifiedAt=entry["verifiedAt"])
+        _emit(report)
     elif args.command in ("compare", "timeline"):
         _compare(args, lib)
     elif args.command == "verify" and args.package:

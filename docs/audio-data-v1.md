@@ -135,6 +135,39 @@ BNK 132、134 中非静音、源 ID 非零、流类型为 1 的 Sound 提供预�
 
 本地化 WAD 成功打开且目录为空时，归属诊断可带 `emptyArchive: true`。缺失或读取失败的 WAD 不带这个标记。空目录仅说明本版该语言包没有条目。
 
+## 按身份查询语音
+
+CLI 的 `availability` 和 Python 的 [`assess_voices`](../src/lol_game_data_snapshot/availability.py) 从一份已核验快照计算结果。可以对上文 `Library.load` 读出的快照直接查询。
+
+```python
+from lol_game_data_snapshot.availability import assess_voices
+
+report = assess_voices(left, aliases=["Annie"], skin_ids=[1000, 1001])
+for owner in report["owners"]:
+    print(
+        owner["skinId"],
+        owner["hasReferences"],
+        owner["hasCompleteMedia"],
+        owner["eventDeclarationsComplete"],
+    )
+```
+
+每个 `owner` 对应同版目录里的一个 `(championId, skinId)`，包括炫彩。只统计已确认归属的本语言 VO 引用。共享库、母皮肤和其他归档的候选都不能代替本身份的声明。以下判断只描述本次快照中能核对的内容。
+
+| 字段 | 判断依据 |
+|---|---|
+| `hasReferences` | 有引用即为 `true`，路径未命中也计入 `references`。没有观察到引用时为 `false`，不推断游戏内是否发声 |
+| `hasCompleteMedia` | 音频引用唯一命中的 BNK 或 WPK 中有一条带摘要的完整记录即为 `true`。能确认音频库全空时为 `false`。无引用、仅有片段或路径和读取仍有疑点且未找到完整记录时为 `null` |
+| `eventDeclarationsComplete` | 所有语音单元均有音频声明、能核对的事件 BNK 路径和一致的非空 BIN 事件列表时为 `true`。任一已识别的音频单元没有事件库声明就为 `false`。其余证据不足时为 `null` |
+
+`completeMedia` 在每个身份内按 `(archive, pathHash)` 只计一次容器，保留其中同号或同内容的多条记录。跨身份相加会重复计算共享库。能找到完整记录不能证明可播放。
+
+`units` 按 `(archive, bin, unitSha256)` 分开核对基础和专属声明。`eventStatus` 为 `complete`、`missing-bank`、`empty-list` 或 `unresolved`。其中 `missing-bank` 表示 BIN 没有声明事件库路径，已声明但路径无法核实或 BNK 结构无效时归入 `unresolved`。仅 HIRC 读取失败不影响已核对的声明。
+
+已命中事件库但 BIN 列表为空时保留 `empty-list`。例如 10.11 安妮 1001 与基础皮肤共用语音，事件库中的 HIRC 事件数不能补写本皮肤的列表。
+
+`summary` 只统计筛选命中的身份数、带引用数、媒体和事件各自的判断分布。空结果为零个身份。Python 的 `summary_only=True` 与 CLI 的 `--summary` 均省略 `owners`。报告保留整包 `scope` 与 `coverage`。通过目录查询时 CLI 另列 `stale`、`verifiedAt`。查询不修改快照、规则修订或跨版本比较。
+
 ## 比较规则
 
 - 端点报告的 `status` 为 `changed, unchanged, unknown`。目录签名、资料、路径、事件和原件都可产生变化。`catalog` 和 `archives` 单列前后差集。`issues` 和 `unresolved` 分左右保留，已知变化与未决范围可以同时存在。

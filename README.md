@@ -20,6 +20,19 @@ uv run --locked lol-game-data-snapshot compare 10.11 16.24 --root examples/annie
 
 也可把两个 `.json.gz` 路径直接传给 `compare`，此时无需索引、缓存或网络。用 `--output report.json` 将详细报告写入文件并在终端查看摘要。
 
+### 查询皮肤或炫彩的语音
+
+`availability` 分开回答三个问题。该身份有没有 VO 引用，引用的音频库里有没有完整媒体，每个语音单元的事件声明是否齐备。可以试读下面两份正式服样本。
+
+```sh
+uv run --locked lol-game-data-snapshot availability tests/fixtures/voices/12.19-Blitzcrank.json.gz --skin-id 53000
+uv run --locked lol-game-data-snapshot availability tests/fixtures/voices/15.12-Draven.json.gz --skin-id 119003
+```
+
+布里茨 53000 有一条引用，所指的音频库为空。德莱文 119003 仍可关联 80 条完整媒体。两者都缺事件库声明。证据不足时，媒体或事件判断返回 `null`，详见[判断规则](docs/audio-data-v1.md#按身份查询语音)。
+
+也可以从目录按补丁号、`latest` 或 `pbe` 查询，例如 `uv run --locked lol-game-data-snapshot availability 10.11 --root examples/annie --alias Annie --summary`。`--alias` 和 `--skin-id` 均可重复，两类筛选取交集。ID 使用完整的皮肤或炫彩 ID。`--summary` 省略逐个身份的明细。
+
 ## 生成自己的目录
 
 运行数据默认保存在忽略跟踪的 `.audio-history/`。各子命令接受 `--help`。相同 `--root` 使用相同语言、英雄范围和正式服地区。样本目录供只读使用。
