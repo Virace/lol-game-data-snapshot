@@ -41,6 +41,12 @@ uv run --locked lol-game-data-snapshot availability tests/fixtures/voices/10.11-
 
 卢锡安 236003 的原始 `eventCount` 仍为 0，`eventInheritance` 另列母皮肤 236000、佐证身份 236018 和 42 个事件的摘要。德莱厄斯 122010 只有专属单元得到佐证，基础单元存在冲突，整体标为 `partial`。
 
+同一事件库可能对应多份不同的 BIN 声明。10.11 格雷福斯的基础皮肤和 104025 各有 10 个事件，只有 2 个 ID 相同。104025 还声明了专属语音库。104001 只有与基础皮肤相同的一个语音单元，查询会给出 `base-context` 和来源 104000。推断只用快照元数据，不下载游戏资源。
+
+```sh
+uv run --locked lol-game-data-snapshot availability tests/fixtures/voices/10.11-Graves.json.gz --infer-events --skin-id 104001
+```
+
 ## 生成自己的目录
 
 运行数据默认保存在忽略跟踪的 `.audio-history/`。各子命令接受 `--help`。相同 `--root` 使用相同语言、英雄范围和正式服地区。样本目录供只读使用。
