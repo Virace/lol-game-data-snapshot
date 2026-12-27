@@ -66,14 +66,27 @@ def parse_container(data: bytes) -> dict:
         try:
             bank = NativeHIRC.from_stream(data, name="bank").banks["bank"]
             result["eventCount"] = bank.stats()["events"]
-            refs = sorted(bank.prefetch_refs(), key=lambda ref: (ref.media_id, ref.sound_id))
+            # league-tools 3.0.1 的预读查询仅覆盖 145。132、134 的 Sound
+            # 同样用流类型 1 表示预读，不能把这个枚举值外推到未核实的版本。
+            if bank.version in (132, 134):
+                refs = [
+                    (sound.source_id, sound.object_id)
+                    for sound in bank.sounds.values()
+                    if sound.stream_type == 1 and sound.source_id and not sound.is_silence
+                ]
+            else:
+                refs = [(ref.media_id, ref.sound_id) for ref in bank.prefetch_refs()]
             if refs:
                 result["prefetch"] = [
-                    {"mediaId": str(ref.media_id), "soundId": str(ref.sound_id)} for ref in refs
+                    {"mediaId": str(media), "soundId": str(sound)} for media, sound in sorted(refs)
                 ]
         except FormatError:
             result.setdefault("issues", []).append("invalid-hirc")
     return result
+
+
+def is_short_record(row: dict) -> bool:
+    return row["state"] == "unknown" and 0 < row["length"] < (row.get("declaredLength") or 0)
 
 
 def confirm_preloads(containers: list[dict], references: list[dict]) -> list[dict]:
@@ -117,11 +130,7 @@ def confirm_preloads(containers: list[dict], references: list[dict]) -> list[dic
             continue
         rows = []
         for row in container["media"]:
-            if (
-                row["id"] in declared
-                and row["state"] == "unknown"
-                and row["length"] < (row.get("declaredLength") or 0)
-            ):
+            if row["id"] in declared and is_short_record(row):
                 row = {**row, "state": "preload"}
             rows.append(row)
         result.append({**container, "media": rows})

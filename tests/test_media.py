@@ -1,6 +1,8 @@
 import struct
 from hashlib import sha256
 
+import pytest
+
 from lol_game_data_snapshot.media import confirm_preloads, parse_container
 
 
@@ -19,6 +21,22 @@ def test_wpk_preserves_same_id_positions_and_short_originals() -> None:
         ("7", 16, sha256(full).hexdigest(), "complete"),
         ("7", 16, sha256(full).hexdigest(), "complete"),
     ]
+
+
+@pytest.mark.parametrize(
+    "version,stream,memory,preload",
+    [(132, 1, 1287, True), (134, 1, 1287, True), (134, 2, 1311, False)],
+)
+def test_legacy_bank_stream_type_identifies_prefetch(version, stream, memory, preload):
+    # 10.11、15.3、15.4 Urgot 皮肤 1 的同号 Sound，按 HIRC 字段缩减。
+    # 前两版 DIDX 的 1,287 字节与 WPK 前缀一致。15.4 仍有内存长度，已无短段。
+    header = struct.pack("<4sIII16x", b"BKHD", 24, version, 1615077413)
+    sound = struct.pack("<IIBIIB", 728043708, 262145, stream, 1533623160, memory, 0)
+    hirc = struct.pack("<4sIIBI", b"HIRC", len(sound) + 9, 1, 2, len(sound)) + sound
+    bank = parse_container(header + hirc)
+    assert "issues" not in bank
+    expected = [{"mediaId": "1533623160", "soundId": "728043708"}] if preload else []
+    assert bank.get("prefetch", []) == expected
 
 
 def test_preload_requires_a_short_record_and_its_own_event_declaration() -> None:

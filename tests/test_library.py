@@ -78,9 +78,32 @@ def _publish(lib, index, snapshot):
     return lib.finish(pending, snapshot["pair"], snapshot, generator={"version": "test"})
 
 
+def _scanned_annie():
+    # 10.11、16.24 按同一对 RMAN 重扫，规则 3 与随仓规则 2 包仅修订号不同。
+    # 固定这次实测版本，后续规则升级须重新核对。旧包回读仍直接使用 SAMPLE。
+    return [{**SAMPLE.load(item), "rulesRevision": 3} for item in SAMPLE.read()["live"]]
+
+
+def test_pairs_only_keeps_old_rules_without_reusing_them_for_analysis(tmp_path):
+    lib = Library(tmp_path)
+    shutil.copytree(SAMPLE.site, lib.site)
+    index = lib.read()
+    old = find_entry(index, "16.24")
+    snapshot = lib.load(old)
+    verified = lib.accept(
+        index, old["pair"], old["scope"], discovered_at=now(), failures=[], pairs_only=True
+    )
+    assert find_entry(verified, "16.24")["snapshot"] == old["snapshot"]
+    assert lib.load(find_entry(verified, "16.24")) == snapshot
+    pending = _accept(lib, verified, snapshot)
+    assert find_entry(pending, "16.24")["coverage"]["status"] == "pending"
+    with pytest.raises(ValueError, match="source"):
+        lib.finish(pending, old["pair"], snapshot, generator={})
+
+
 def test_failed_rescan_keeps_old_package_and_finishes_the_batch(tmp_path, monkeypatch, capsys):
     lib = Library(tmp_path)
-    old, new = [SAMPLE.load(item) for item in SAMPLE.read()["live"]]
+    old, new = _scanned_annie()
     initial = _publish(lib, lib.read_or_empty(), old)
     # 直接从两份已核验的来源开始，模拟第一份重扫期间的读取故障。
     pairs = {s["pair"]["patch"]: s["pair"] for s in (old, new)}
@@ -103,7 +126,7 @@ def test_failed_rescan_keeps_old_package_and_finishes_the_batch(tmp_path, monkey
 
 def test_same_patch_pbe_expires_and_cannot_be_replaced_by_a_late_job(tmp_path):
     lib = Library(tmp_path)
-    live = SAMPLE.load(find_entry(SAMPLE.read(), "16.24"))
+    _, live = _scanned_annie()
     first = _publish(lib, lib.read_or_empty(), live)
     # 这里只验证同名补丁的状态机，不代表这两份真实清单在 PBE 投放过。
     preview = deepcopy(live)
@@ -144,7 +167,7 @@ def test_latest_pending_does_not_fall_back_and_failed_readback_keeps_previous(
     tmp_path, monkeypatch
 ):
     lib = Library(tmp_path)
-    old, new = [SAMPLE.load(item) for item in SAMPLE.read()["live"]]
+    old, new = _scanned_annie()
     first = _publish(lib, lib.read_or_empty(), old)
     pending = _accept(lib, first, new)
     with pytest.raises(ValueError, match="pending"):
@@ -163,7 +186,7 @@ def test_latest_pending_does_not_fall_back_and_failed_readback_keeps_previous(
 
 def test_truncated_index_can_recover_without_destroying_the_valid_backup(tmp_path):
     lib = Library(tmp_path)
-    old, new = [SAMPLE.load(item) for item in SAMPLE.read()["live"]]
+    old, new = _scanned_annie()
     first = _publish(lib, lib.read_or_empty(), old)
     latest = _publish(lib, first, new)
     backup = lib.previous.read_bytes()

@@ -160,7 +160,7 @@ def _check_media(containers: list[dict], directory: Counter) -> None:
 
 
 def validate_rules(rules: int) -> None:
-    if type(rules) is not int or rules not in (1, RULES_REVISION):
+    if type(rules) is not int or rules not in (1, 2, RULES_REVISION):
         raise ValueError("unsupported rules revision")
 
 

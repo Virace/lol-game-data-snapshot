@@ -122,6 +122,48 @@ class History:
         tree = self.git("write-tree", tree=folder)
         return self.git("commit-tree", tree, *(["-p", parent] if parent else []), "-m", message)
 
+    def record_progress(self, index: dict, patch: str, row: dict, *, pairs_only: bool) -> None:
+        """最新正式服临时缺侧时保留采集记录，供下次只核验清单对时恢复。"""
+        rows = self.progress["patches"]
+        prior = rows.get(patch)
+        rows[patch] = row
+        live = index["live"]
+        # 独立于扫描断点，达到重试上限时仍可恢复。供表任务无需下载 data。
+        backup = self.state / "inflight" / f"{patch}-pair.json"
+        latest = live[-1] if live and live[-1]["pair"]["patch"] == patch else None
+        if not latest or "snapshot" not in latest or (not pairs_only and not latest["stale"]):
+            # 断点建立后可能已有新补丁，旧补丁完成采集时也要清除。
+            if row["status"] != "gap":
+                backup.unlink(missing_ok=True)
+            return
+        digest = latest["snapshot"]["sha256"]
+        previous = live[-2] if len(live) > 1 else None
+        key = f"{previous['pair']['patch']}..{patch}" if previous else None
+        left = previous.get("snapshot") if previous else None
+        was_stale = self.index["live"][-1]["stale"]
+        if latest["stale"]:
+            # save 会撤下过期区间。连续缺侧时不能用缺口覆盖原始诊断。
+            if not was_stale:
+                interval = self.read("timeline.json").get(key)
+                write_json(
+                    backup, {"sha256": digest, "row": prior, "left": left, "interval": interval}
+                )
+            return
+        if not was_stale and prior:
+            rows[patch] = prior
+            return
+        saved = json.loads(backup.read_bytes()) if backup.exists() else {}
+        backup.unlink(missing_ok=True)
+        if saved.get("sha256") != digest or not saved.get("row"):
+            # 旧运行没有断点时，不能让下次实际采集跳过缺失的诊断和比较。
+            row["retry"] = True
+            return
+        rows[patch] = saved["row"]
+        if left and saved["left"] == left and saved["interval"]:
+            intervals = self.read("timeline.json")
+            intervals[key] = saved["interval"]
+            write_json(self.state / "timeline.json", intervals)
+
     def save(self, index: dict, message: str, data: str | None = None) -> None:
         validate_index(index)
         if index["pbe"] is not None:

@@ -56,7 +56,8 @@ uv run --locked lol-game-data-snapshot timeline --summary
 - `list` 只读取[固定归档](https://github.com/Morilli/riot-manifests/tree/6f3882ccb145a6ac5fafee2dd53d241276ff95e4/LoL/NA1/windows)的候选记录。省略 `--patch` 可列出所有候选，不下载 RMAN。
 - `refresh` 只处理显式指定的补丁或 `--current live`、`--current pbe` 中的一个。正式服默认 NA1，可指定 `--region`。重复传入 `--patch` 组成一批，逐个保存核验结果。`--pairs-only` 也会固定范围，准备稍后分析安妮时应同时传 `--alias Annie`，省略别名表示全部英雄。
 - 重复传入 `--alias` 选择多个英雄。`--all-champions` 会读取整个补丁的目标语言，可能传输数 GiB。请给全量任务单独指定 `--root`。`--language` 默认 `zh_CN`，其他语言的覆盖以当版清单为准。
-- 再次运行同一批次会复核来源、跳过完好的就绪包并重试未决项。`--rebuild` 强制重新组装快照，仍会复用有依据的缓存。`--cache` 可单独指定缓存位置，`--workers` 默认 6。
+- 再次运行同一批次会复核来源、跳过同规则下完好的就绪包并重试未决项。`--rebuild` 强制重新组装快照，仍会复用有依据的缓存。`--cache` 可单独指定缓存位置，`--workers` 默认 6。
+- 查看[预读和特殊皮肤的归属证据](docs/audio-data-v1.md#规则-3-的预读与归属证据)时，使用同一规则生成两端。例如对照同版副本可用 `refresh --root .audio-history/lux --patch 15.17 --alias Lux --alias Ruby_Lux`。此例仍有未确认的归属，返回 1，已保存的 `partial` 包可查看 `issues`。
 - `latest` 始终指向此目录里补丁号最大的正式服清单对。它没有快照时会提示状态。`timeline` 只比较目录中相邻的正式服采样，另列已知缺口，无法推断未采集的热修。
 
 普通命令向标准输出写 UTF-8 JSON，日志写到标准错误。成功返回 0。核验失败、批次有缺口或请求的分析未就绪返回 1，其他已完成的补丁保留。参数解析错误返回 2。`verify` 检查已有数据的一致性，允许目录包含明确登记的缺口。
@@ -98,13 +99,13 @@ uv run --locked pytest -q
 
 ### GitHub Actions 分批回填
 
-[手动入口](.github/workflows/update.yml)默认运行只读校验。选择 `discover` 可分批核验正式服清单对，选择 `backfill` 采集 NA1 Windows 全英雄中文语音历史。运行时指定包含新版工作流的分支，`first` 和 `last` 都包含在内。以下示例仅处理一个补丁，写入远端 `data` 和 `state` 分支。
+[手动入口](.github/workflows/update.yml)默认运行只读校验。选择 `discover` 可分批核验正式服清单对，选择 `backfill` 采集 NA1 Windows 全英雄中文语音历史。`first` 和 `last` 都包含在内。以下示例只检查一个补丁的待办，有新结果时写入远端 `data` 和 `state` 分支。
 
 ```sh
-gh workflow run update.yml --ref feat/audio-history-backfill -f task=backfill -f first=16.24 -f last=16.24 -f batch=1
+gh workflow run update.yml --ref main -f task=backfill -f first=16.24 -f last=16.24 -f batch=1
 ```
 
-`batch` 控制单次运行最多处理多少个补丁，`chain=true` 允许后续运行接力。进度见 `state` 分支的 `progress.json`，按版本取数据提交用 `revisions.json`，相邻比较见 `timeline.json`。断点恢复、未决项和离线回读见[运行说明](docs/actions-history.md)。本地 CLI 不推送 Git。
+`batch` 控制单次运行最多处理多少个补丁，`chain=true` 允许后续运行接力。进度见 `state` 分支的 `progress.json`，按版本取数据提交用 `revisions.json`，相邻比较见 `timeline.json`。日常 `live-pairs` 只核验清单对，当前正式服的语音快照由 `live` 生成。断点恢复、未决项和离线回读见[运行说明](docs/actions-history.md)。本地 CLI 不推送 Git。
 
 ## 旧版大厅数据
 

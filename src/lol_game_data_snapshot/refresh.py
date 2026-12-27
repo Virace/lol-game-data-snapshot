@@ -168,6 +168,7 @@ def refresh(
                     discovered_at=started,
                     failures=selected.failures,
                     current=bool(current),
+                    pairs_only=pairs_only,
                 )
                 reuse = False
                 if not pairs_only:

@@ -281,6 +281,7 @@ class Library:
         discovered_at: str,
         failures: list,
         current: bool = False,
+        pairs_only: bool = False,
     ) -> dict:
         """先登记可打开的清单对，未完成分析的新来源不能挂载旧地址。"""
         validate_pair(pair)
@@ -297,12 +298,13 @@ class Library:
         previous = next((e for e in entries(old) if _same_slot(e["pair"], pair)), None)
         if previous and pair["channel"] == "live" and _older_build(pair, previous["pair"]):
             raise RetainedEntryError("refusing to replace a verified patch with an older build")
+        # 选版只核验清单。分析规则升级不能让同一对已交付的快照从目录消失。
+        reusable = previous and (pairs_only or previous["rulesRevision"] == RULES_REVISION)
         # 当前投放与归档可指向同一对。保留快照内的来源证据，避免仅 URL 变化就摘掉包。
         if (
-            current
-            and previous
+            (current or pairs_only)
+            and reusable
             and "snapshot" in previous
-            and previous["rulesRevision"] == RULES_REVISION
             and pair["channel"] == "live"
             and all(
                 pair[side][key] == previous["pair"][side][key]
@@ -311,7 +313,7 @@ class Library:
             )
         ):
             pair = previous["pair"]
-        same = previous and previous["pair"] == pair and previous["rulesRevision"] == RULES_REVISION
+        same = reusable and previous["pair"] == pair
         item = (
             deepcopy(previous)
             if same
